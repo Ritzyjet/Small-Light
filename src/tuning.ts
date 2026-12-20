@@ -37,8 +37,8 @@ export const tuning = {
   },
 
   falling: {
-    /** Playtest: raised from the GDD's 70 so the fastest glide stays below it. */
-    terminalSpeed: 80,
+    /** Playtest: raised from the GDD's 70 so the fastest glide stays below it (D44: 100). */
+    terminalSpeed: 100,
     /** Horizontal air control acceleration. */
     airControl: 4,
   },
@@ -47,13 +47,18 @@ export const tuning = {
     unfurlTime: 0.4,
     /** Stall speed (D41). */
     minSpeed: 14,
-    /** Playtest (D33): faster glide overall; GDD had 60 / 18 / 1.2 / 0.7. */
-    maxSpeed: 75,
+    /** Playtest (D33, D44): faster glide overall; GDD had 60 / 18 / 1.2 / 0.7. */
+    maxSpeed: 95,
     cruiseSpeed: 24,
     /** At cruise speed; 24 / 1.6 keeps the GDD's 15:1 glide ratio. */
     cruiseSinkRate: 1.6,
     /** Height gain on pull-up ≈ efficiency × (v² − cruise²) / (2g). */
-    pullUpEfficiency: 0.85,
+    pullUpEfficiency: 0.95,
+    /**
+     * D44: above cruise, drag grows this much slower than v², so speed is kept much longer.
+     * 1 = plain quadratic drag; trim and cruise are unchanged whatever the value.
+     */
+    highSpeedDrag: 0.3,
     /** Steep dives pull harder than gravity alone (the sail tucks): multiplier on g·sinγ... */
     diveBoost: 1.6,
     /** ...fading in between these dive angles, so trim and shallow glides are unchanged. */
@@ -61,7 +66,7 @@ export const tuning = {
     diveBoostFullDeg: 45,
     bankLimitDeg: 60,
     /** D2: unfurling above maxSpeed bleeds down to it over this long. */
-    overspeedBleedTime: 1.0,
+    overspeedBleedTime: 2.5,
     /** Drag fades out over the first degrees of climb, joining the descent and climb models. */
     dragFadeDeg: 6,
     /** Hard floor on airspeed so the model never divides by zero. */
@@ -78,21 +83,21 @@ export const tuning = {
     autoRollGain: 0.35,
     /** D41: below minSpeed the sail stalls: lift is lost and the nose drops, whatever the input. */
     /** Lift lost in a stall, as a share of gravity, building up to stallMaxSink (m/s down). */
-    stallLiftLoss: 0.7,
-    stallMaxSink: 18,
+    stallLiftLoss: 0.35,
+    stallMaxSink: 7,
     /** Where the nose falls to in a stall: neutral, diving (W), and still pulling up (S: a slow mush). */
-    stallNoseDeg: -40,
-    stallDiveNoseDeg: -65,
-    stallMushNoseDeg: -18,
-    stallPitchRateDeg: 160,
+    stallNoseDeg: -22,
+    stallDiveNoseDeg: -45,
+    stallMushNoseDeg: -10,
+    stallPitchRateDeg: 60,
     /** The stall ends once airspeed is back above this. */
-    stallRecoverySpeed: 20,
+    stallRecoverySpeed: 16,
     /** After recovery, the lost lift comes back over this long. */
-    stallSinkRecoveryTime: 0.6,
+    stallSinkRecoveryTime: 0.25,
     /** Wing-drop wobble while stalled (visual bank, degrees, and rate in Hz) and a small yaw wander. */
-    stallWobbleDeg: 18,
-    stallWobbleHz: 1.6,
-    stallYawWanderDeg: 25,
+    stallWobbleDeg: 5,
+    stallWobbleHz: 1.2,
+    stallYawWanderDeg: 0,
     /** A wall impact that leaves less airspeed than this drops into a fall. */
     furlBelowSpeed: 6,
   },
@@ -132,30 +137,29 @@ export const tuning = {
     handHeight: 1.3,
     cooldown: 0.1,
 
-    /** Static anchors: a real pendulum swing under full gravity. */
-    swingGravity: 1,
-    /** Fraction of speed lost per second while swinging (a little air drag). */
-    swingDrag: 0.02,
-    /** W reels in, S lets out. */
-    swingReelSpeed: 14,
-    /** A/D push sideways across the swing. */
-    swingSteerAcceleration: 9,
+    /** D45: flight on the rope is a glide. W/S turn the flight path up and down at this rate (°/s)... */
+    kitePitchRateDeg: 70,
+    /** ...and with no input it rides up at this rate, like a kite. */
+    kiteClimbRateDeg: 6,
+    /** Shift reels the rope in at this speed (m/s); it never pays out. */
+    reelSpeed: 18,
+    /** Static anchors: going taut gives back this share of the speed the turn would cost... */
+    ropeKeep: 0.85,
+    /** ...when still moving faster than this after the turn (m/s). */
+    ropeKeepMinSpeed: 2,
     /** No time limit on a static anchor (0 = none). */
     swingMaxAttachTime: 0,
 
-    /** Moving targets: the rope drags the player to the target's velocity, direction included. */
-    velocityMatchTime: 0.8,
+    /** Moving targets: the rope hauls the wanderer's relative velocity in at up to this (m/s²)... */
+    towPull: 45,
+    /** ...stretching up to this far before it holds hard (m). */
+    towStretch: 6,
+    /** Velocity relative to a moving target dies away at this rate (1/s): the kite rides along. */
+    towDamping: 1.2,
     /** D42: raised from the GDD's 20 s so a ride can last from the lift hill to the bottom of the drop. */
     maxAttachTime: 40,
     /** D7: the rope to a moving target snaps beyond this distance. */
     snapDistance: 200,
-    /** The rope reels in to this trailing length... */
-    trailLength: 25,
-    /** ...at this speed. */
-    reelSpeed: 25,
-    /** Share of gravity felt while towed (the open sail carries the rest). */
-    towGravity: 0,
-    towSteerAcceleration: 12,
     /** D3: whales get their own, longer limit. */
     whaleMaxAttachTime: 45,
 
@@ -184,8 +188,10 @@ export const tuning = {
 
   camera: {
     fov: 70,
-    /** FOV rises with fall/flight speed (disabled by reduce motion). */
+    /** FOV rises with fall/flight speed (disabled by reduce motion)... */
     fovMaxAtSpeed: 98,
+    /** ...reaching fovMaxAtSpeed at this speed (D44: decoupled from the glide cap). */
+    fovFullSpeed: 75,
     /** Extra FOV while climbing hard out of a dive (the slingshot), per m/s of climb rate... */
     climbFovPerMs: 0.25,
     /** ...up to this much. */

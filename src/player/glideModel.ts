@@ -5,8 +5,10 @@ import { tuning } from '../tuning';
  * Arcade glide energy model (GDD 4, Unfurl and glide). Pure functions of tuning values.
  *
  * Speed changes along the flight path:
- *   descending:  dv/dt = -g·sinγ·boost(γ) − k·v²   (boost > 1 only on steep dives)·dragBlend(γ)
- *   climbing:    dv/dt = −g·sinγ / efficiency
+ *   descending:  dv/dt = -g·sinγ·boost(γ) − D(v)   (boost > 1 only on steep dives)
+ *   climbing:    dv/dt = −g·sinγ / efficiency − D(v)·dragBlend(γ)
+ * D(v) = k·v² up to cruise speed; above it the excess grows only `highSpeedDrag` as fast (D44),
+ * so speed built in a dive or a slingshot lasts.
  * The climb term makes a pull-up gain exactly efficiency × (v₀² − v₁²) / 2g of height, the GDD's
  * formula. Drag fades out over the first few degrees of climb so the two regimes join smoothly.
  * k is chosen so that at the trim angle the glider holds cruise speed with the cruise sink rate.
@@ -32,9 +34,17 @@ export function glideAcceleration(v: number, gamma: number): number {
   const sin = Math.sin(gamma);
   if (gamma > 0) {
     const blend = 1 - MathUtils.smoothstep(gamma, 0, tuning.glide.dragFadeDeg * DEG);
-    return (-gravity * sin) / tuning.glide.pullUpEfficiency - dragCoefficient() * v * v * blend;
+    return (-gravity * sin) / tuning.glide.pullUpEfficiency - drag(v) * blend;
   }
-  return -gravity * sin * diveBoost(gamma) - dragCoefficient() * v * v;
+  return -gravity * sin * diveBoost(gamma) - drag(v);
+}
+
+/** Drag deceleration at airspeed v: quadratic to cruise, gentler above (D44). */
+export function drag(v: number): number {
+  const g = tuning.glide;
+  const c2 = g.cruiseSpeed * g.cruiseSpeed;
+  const v2 = v * v;
+  return dragCoefficient() * (v2 <= c2 ? v2 : c2 + (v2 - c2) * g.highSpeedDrag);
 }
 
 /** Steep dives accelerate harder than gravity alone; shallow glides and trim are untouched. */

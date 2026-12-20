@@ -525,7 +525,51 @@ export class Player {
       this.unfurling = false;
       return;
     }
+    const maxDown = gl.maxDivePitchDeg * DEG;
+    const maxUp = gl.maxClimbPitchDeg * DEG;
+    this.steerGlide(dt, input, false);
 
+    // Stumble flutter: lift falls to half for a moment (GDD 8).
+    if (this.flutterTimer > 0) {
+      this.flutterTimer = Math.max(0, this.flutterTimer - dt);
+      this.flutterSink -= (1 - tuning.hunter.flutterLiftMultiplier) * tuning.grounded.gravity * Math.cos(this.glidePitch) * dt;
+    } else {
+      this.flutterSink = MathUtils.lerp(this.flutterSink, 0, 1 - Math.exp(-dt * 2));
+    }
+
+    this.air = this.world.updrafts ? this.world.updrafts.sample(this.position) : 0;
+    const v = this.glideVelocity(this.tmp2);
+    const move = this.tmp.copy(v);
+    move.y += this.air + this.flutterSink + this.stallSink;
+    move.add(this.knockback);
+    this.knockback.multiplyScalar(Math.exp(-dt * 3));
+    const before = this.tmp3.copy(move);
+    this.moveAndCollide(move.multiplyScalar(dt), this.contact);
+
+    if (this.contact.grounded) {
+      this.land(before, this.contact.groundNormal);
+      return;
+    }
+    if (this.contact.wallHit) {
+      // Lose the part of the velocity that went into the wall.
+      this.slideAlong(v, this.contact.wallNormal);
+      const h = Math.hypot(v.x, v.z);
+      this.glideSpeed = v.length();
+      if (h > 0.5) this.heading = Math.atan2(-v.x, -v.z);
+      this.glidePitch = MathUtils.clamp(Math.atan2(v.y, Math.max(h, 1e-6)), maxDown, maxUp);
+      if (this.glideSpeed < gl.furlBelowSpeed) {
+        this.velocity.copy(v);
+        this.state = 'falling';
+      }
+    }
+  }
+
+  /**
+   * Glide steering and the energy model, shared by free flight and flight on the rope (D45):
+   * mouse and keys set pitch and bank exactly the same way in both.
+   */
+  private steerGlide(dt: number, input: ControlInput, tethered: boolean): void {
+    const gl = tuning.glide;
     const trim = trimAngle();
     const maxDown = gl.maxDivePitchDeg * DEG;
     const maxUp = gl.maxClimbPitchDeg * DEG;
@@ -562,8 +606,17 @@ export class Player {
     } else {
       this.stallSink *= Math.exp(-dt / gl.stallSinkRecoveryTime);
     }
-    const maxStep = pitchRate * DEG * dt;
-    this.glidePitch += MathUtils.clamp(target - this.glidePitch, -maxStep, maxStep);
+    if (tethered) {
+      // On the rope (D45) the rope sets the flight path; the controls turn it from there, like a kite:
+      // S and mouse-up climb, W and mouse-down dive, and with no input it rides up gently.
+      const gr = tuning.grapple;
+      this.mousePitch = 0;
+      const rate = (pitchCmd * gr.kitePitchRateDeg + gr.kiteClimbRateDeg) * DEG;
+      this.glidePitch = MathUtils.clamp(this.glidePitch + rate * dt + this.queuedLook.y * gl.mousePitchGain, -Math.PI / 2, Math.PI / 2);
+    } else {
+      const maxStep = pitchRate * DEG * dt;
+      this.glidePitch += MathUtils.clamp(target - this.glidePitch, -maxStep, maxStep);
+    }
 
     // Bank: keys / stick set a bank angle and the turn rate follows from it (coordinated turn).
     // Mouse yaw was applied directly above; it only adds visual auto-roll, not extra turn.
@@ -577,46 +630,18 @@ export class Player {
 
     // Energy: altitude ↔ speed.
     this.glideSpeed += glideAcceleration(this.glideSpeed, this.glidePitch) * dt;
+    if (tethered) {
+      // The rope, not the sail, sets the top speed while tied on.
+      this.glideSpeed = MathUtils.clamp(this.glideSpeed, 0, tuning.grapple.releaseSpeedCap);
+      return;
+    }
     if (this.glideSpeed > gl.maxSpeed) {
       const bleed = (tuning.falling.terminalSpeed - gl.maxSpeed) / gl.overspeedBleedTime;
       this.glideSpeed = Math.max(gl.maxSpeed, this.glideSpeed - bleed * dt);
     }
     this.glideSpeed = Math.max(this.glideSpeed, gl.minimumAirspeed);
-
-    // Stumble flutter: lift falls to half for a moment (GDD 8).
-    if (this.flutterTimer > 0) {
-      this.flutterTimer = Math.max(0, this.flutterTimer - dt);
-      this.flutterSink -= (1 - tuning.hunter.flutterLiftMultiplier) * tuning.grounded.gravity * Math.cos(this.glidePitch) * dt;
-    } else {
-      this.flutterSink = MathUtils.lerp(this.flutterSink, 0, 1 - Math.exp(-dt * 2));
-    }
-
-    this.air = this.world.updrafts ? this.world.updrafts.sample(this.position) : 0;
-    const v = this.glideVelocity(this.tmp2);
-    const move = this.tmp.copy(v);
-    move.y += this.air + this.flutterSink + this.stallSink;
-    move.add(this.knockback);
-    this.knockback.multiplyScalar(Math.exp(-dt * 3));
-    const before = this.tmp3.copy(move);
-    this.moveAndCollide(move.multiplyScalar(dt), this.contact);
-
-    if (this.contact.grounded) {
-      this.land(before, this.contact.groundNormal);
-      return;
-    }
-    if (this.contact.wallHit) {
-      // Lose the part of the velocity that went into the wall.
-      this.slideAlong(v, this.contact.wallNormal);
-      const h = Math.hypot(v.x, v.z);
-      this.glideSpeed = v.length();
-      if (h > 0.5) this.heading = Math.atan2(-v.x, -v.z);
-      this.glidePitch = MathUtils.clamp(Math.atan2(v.y, Math.max(h, 1e-6)), maxDown, maxUp);
-      if (this.glideSpeed < gl.furlBelowSpeed) {
-        this.velocity.copy(v);
-        this.state = 'falling';
-      }
-    }
   }
+
 
   // ───────────────────────── Grapple and tow (D40) ─────────────────────────
 
@@ -756,18 +781,40 @@ export class Player {
     const gr = tuning.grapple;
     if (this.state === 'gliding') {
       this.glideVelocity(this.velocity);
-      this.velocity.y += this.stallSink + this.air;
+      this.velocity.y += this.stallSink;
     }
     const dist = target.getPoint(this.tmp).distanceTo(this.hand(this.tmp2));
     this.tow = { target, time: 0, ropeLength: Math.max(dist, gr.minRopeLength) };
     this.shot = null;
+    // Flight on the rope is a glide (D45): the sail opens, the same controls carry on.
+    if (this.state !== 'gliding') {
+      this.keyBank = 0;
+      this.mousePitch = 0;
+      this.bank = 0;
+    }
     this.state = 'towed';
     this.unfurling = false;
     this.skidTimer = 0;
     this.stalled = false;
     this.stallSink = 0;
+    this.glideFromVelocity(this.velocity, 0);
   }
 
+  /** Sets airspeed, heading and flight-path angle from a world velocity (heading kept when near vertical). */
+  private glideFromVelocity(v: Vector3, minSpeed: number): void {
+    const h = Math.hypot(v.x, v.z);
+    this.glideSpeed = Math.max(v.length(), minSpeed);
+    if (h > 0.5) this.heading = Math.atan2(-v.x, -v.z);
+    this.glidePitch = Math.atan2(v.y, Math.max(h, 1e-6));
+  }
+
+  /**
+   * Flying on the rope (D45), like a kite: the sail flies with the usual glide controls and camera,
+   * and the rope only stops the wanderer getting farther away than its length. When it goes taut it
+   * turns the flight around the anchor instead of stopping it (a static anchor gives most of the
+   * lost speed back along the new direction), and a moving target hauls the wanderer after it, hard
+   * but not instantly. Shift reels in.
+   */
   private stepTowed(dt: number, input: ControlInput): void {
     const gr = tuning.grapple;
     const tow = this.tow;
@@ -785,58 +832,82 @@ export class Player {
       this.release(true, targetVel);
       return;
     }
-    const hand = this.hand(this.tmp2);
-    const toTarget = this.tmp3.subVectors(point, hand);
-    const dist = toTarget.length();
+    const dist = point.distanceTo(this.hand(this.tmp2));
     if (moving && dist > gr.snapDistance) {
       this.release(false, targetVel);
       return;
     }
-    toTarget.multiplyScalar(1 / Math.max(dist, 1e-6));
-    const v = this.velocity;
-    const g = tuning.grounded.gravity;
-    const side = this.tmp.crossVectors(toTarget, UP);
-    const hasSide = side.lengthSq() > 1e-6;
-    if (hasSide) side.normalize();
+    if (input.isDown('stride')) tow.ropeLength = Math.max(gr.minRopeLength, tow.ropeLength - gr.reelSpeed * dt);
 
+    this.steerGlide(dt, input, true);
+    const v = this.glideVelocity(this.velocity);
+    // A stalled sail carries no weight: on the rope that is a plain pendulum, so the part of gravity
+    // across the flight path (which lift otherwise holds) acts too.
+    this.stallSink = 0;
+    if (this.stalled) {
+      const c = Math.cos(this.glidePitch);
+      const sin = Math.sin(this.glidePitch);
+      const g = tuning.grounded.gravity * dt;
+      v.x += -Math.sin(this.heading) * c * g * sin;
+      v.y += -g + sin * g * sin;
+      v.z += -Math.cos(this.heading) * c * g * sin;
+    }
     if (moving) {
-      // The train drags you along: match its velocity (direction, climbs and drops included) fast,
-      // reel in to a trailing length, steer around it on the rope.
-      v.lerp(targetVel, 1 - Math.exp((-3 * dt) / gr.velocityMatchTime));
-      tow.ropeLength = Math.max(gr.trailLength, Math.min(tow.ropeLength, dist) - gr.reelSpeed * dt);
-      if (hasSide) v.addScaledVector(side, input.move.x * gr.towSteerAcceleration * dt);
-      v.y += -input.move.y * gr.towSteerAcceleration * dt - g * gr.towGravity * dt;
-    } else {
-      // A pendulum: gravity, a little drag, W/S reel in and out, A/D push across the swing.
-      v.y -= g * gr.swingGravity * dt;
-      v.multiplyScalar(Math.max(0, 1 - gr.swingDrag * dt));
-      tow.ropeLength = MathUtils.clamp(tow.ropeLength - input.move.y * gr.swingReelSpeed * dt, gr.minRopeLength, Math.max(gr.range, tow.ropeLength));
-      if (hasSide) v.addScaledVector(side, input.move.x * gr.swingSteerAcceleration * dt);
+      // A towed kite rides along with its target: the wanderer's velocity relative to it dies away,
+      // so the sail's own steering (turning, climbing, diving) moves it around the target.
+      const rel = this.tmp3.subVectors(v, targetVel);
+      v.addScaledVector(rel, -(1 - Math.exp(-dt * gr.towDamping)));
     }
 
     this.air = this.world.updrafts ? this.world.updrafts.sample(this.position) : 0;
-    this.moveAndCollide(this.tmp.copy(v).multiplyScalar(dt), this.contact);
-    if (this.contact.grounded && v.y < 0) v.y = 0;
+    const move = this.tmp.copy(v);
+    move.y += this.air;
+    this.moveAndCollide(move.multiplyScalar(dt), this.contact);
+    // Never lands while tied on: skims along the ground and walls instead.
+    if (this.contact.grounded) this.slideAlong(v, this.contact.groundNormal);
     if (this.contact.wallHit) this.slideAlong(v, this.contact.wallNormal);
-    this.constrainRope(point, targetVel, tow.ropeLength);
+    this.constrainRope(point, targetVel, tow.ropeLength, moving, dt);
+    this.glideFromVelocity(v, 0);
     input.consumePressed('jump');
   }
 
-  /** The rope cannot stretch: pull back onto its length and drop any velocity away from the anchor. */
-  private constrainRope(point: Vector3, pointVel: Vector3, length: number): void {
+  /**
+   * The rope cannot get longer. Going taut on a static anchor turns the velocity along the swing and
+   * gives back most of the speed the turn would cost (`ropeKeep`), so swings feed momentum. On a moving
+   * target it pulls the relative velocity in at up to `towPull`, with a little stretch before it holds hard.
+   */
+  private constrainRope(point: Vector3, pointVel: Vector3, length: number, moving: boolean, dt: number): void {
+    const gr = tuning.grapple;
     const out = ROPE_OUT.subVectors(this.hand(this.tmp2), point);
     const d = out.length();
     if (d <= length || d < 1e-6) return;
     out.multiplyScalar(1 / d);
-    const rel = this.velocity.dot(out) - pointVel.dot(out);
-    if (rel > 0) this.velocity.addScaledVector(out, -rel);
-    this.moveAndCollide(ROPE_PULL.copy(out).multiplyScalar(-(d - length)), ROPE_CONTACT);
+    const v = this.velocity;
+    const rel = v.dot(out) - pointVel.dot(out);
+    if (rel > 0) {
+      if (moving) {
+        v.addScaledVector(out, -Math.min(rel, gr.towPull * dt));
+      } else {
+        const before = v.length();
+        v.addScaledVector(out, -rel);
+        const after = v.length();
+        if (after > gr.ropeKeepMinSpeed) v.setLength(after + (before - after) * gr.ropeKeep);
+      }
+    }
+    const excess = d - length - (moving ? gr.towStretch : 0);
+    if (excess > 0) {
+      // Fully stretched: it holds hard, and no velocity is left heading away.
+      const left = v.dot(out) - pointVel.dot(out);
+      if (left > 0) v.addScaledVector(out, -left);
+      this.moveAndCollide(ROPE_PULL.copy(out).multiplyScalar(-excess), ROPE_CONTACT);
+    }
   }
 
   /**
    * Lets go. Momentum is kept as it is. From a moving target, `bonus` adds the slingshot: a share of
    * the target's current velocity plus an upward kick (a snapped rope gives none, D7). Fast enough
-   * and the sail opens straight into a glide; otherwise the wanderer falls and Space unfurls.
+   * and the sail flies straight on, with the controls as they were; otherwise the wanderer falls and
+   * Space unfurls.
    */
   private release(bonus: boolean, targetVel: Vector3): void {
     const gr = tuning.grapple;
@@ -853,7 +924,13 @@ export class Player {
     this.shot = null;
     this.grappleCooldown = gr.cooldown;
     if (v.length() >= gr.glideReleaseSpeed) {
-      this.enterGlide(v, this.heading);
+      const gl = tuning.glide;
+      this.state = 'gliding';
+      this.glideFromVelocity(v, gl.minimumAirspeed);
+      this.glidePitch = MathUtils.clamp(this.glidePitch, gl.maxDivePitchDeg * DEG, gl.maxClimbPitchDeg * DEG);
+      this.stalled = this.glideSpeed < gl.minSpeed;
+      this.stallTime = 0;
+      this.stallSink = 0;
       this.lastReleaseSpeed = this.glideSpeed;
     } else {
       this.state = 'falling';

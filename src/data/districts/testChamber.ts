@@ -77,12 +77,13 @@ export const testChamber = defineDistrict({
   ],
 
   updrafts: [
-    // At the cliff foot: tall enough to climb back above the cliff top.
-    { base: [0, 0, -260], radius: 55, height: 480, speed: 12 },
-    { base: [-520, 0, -1550], radius: 50, height: 320, speed: 10 },
-    { base: [560, 0, -2500], radius: 50, height: 360, speed: 12 },
-    { base: [-380, 0, -4300], radius: 50, height: 300, speed: 9 },
-    { base: [-650, 0, -5500], radius: 60, height: 420, speed: 14 },
+    // Playtest 2 (D44): far stronger and taller columns. The cliff-foot one lifts a glider
+    // high above the cliff top.
+    { base: [0, 0, -260], radius: 55, height: 1100, speed: 24 },
+    { base: [-520, 0, -1550], radius: 50, height: 900, speed: 22 },
+    { base: [560, 0, -2500], radius: 50, height: 1000, speed: 24 },
+    { base: [-380, 0, -4300], radius: 50, height: 950, speed: 22 },
+    { base: [-650, 0, -5500], radius: 60, height: 1300, speed: 28 },
   ],
 
   obstacles: {

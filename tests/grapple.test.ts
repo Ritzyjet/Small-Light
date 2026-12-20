@@ -118,17 +118,33 @@ describe('grapple: the rope', () => {
     expect(h.player.glideVelocity(new Vector3()).normalize().dot(before.clone().normalize())).toBeGreaterThan(0.999);
   });
 
-  it('W reels in and S lets out on a static anchor', () => {
+  it('Shift reels in on a static anchor, and the rope never pays out by itself (D45)', () => {
     const h = makeHarness({ updrafts: false });
     hangAt(h, new Vector3(20, 280, -103));
     expect(h.grappleOnto(new Vector3(0, 300, -99.5))).toBe(true);
     const start = h.player.tow!.ropeLength;
-    h.input.move.set(0, 1);
+    h.input.hold('stride');
     h.run(1);
-    expect(h.player.tow!.ropeLength).toBeLessThan(start - G.swingReelSpeed * 0.9);
-    h.input.move.set(0, -1);
+    h.input.hold('stride', false);
+    expect(h.player.tow!.ropeLength).toBeLessThan(start - G.reelSpeed * 0.9);
+    const reeled = h.player.tow!.ropeLength;
+    h.input.move.set(0, -1); // S pitches the sail now; it does not let rope out
     h.run(2);
-    expect(h.player.tow!.ropeLength).toBeGreaterThan(start);
+    expect(h.player.tow!.ropeLength).toBeCloseTo(reeled, 5);
+  });
+
+  it('on the rope the sail keeps the glide controls: A/D bank and mouse turns, like free flight (D45)', () => {
+    const h = makeHarness({ updrafts: false });
+    h.player.startGlide(new Vector3(60, 250, -150), tuning.glide.cruiseSpeed, -Math.PI / 2);
+    expect(h.grappleOnto(new Vector3(0, 300, -99.5))).toBe(true);
+    expect(h.player.state).toBe('towed');
+    h.input.move.set(1, 0);
+    h.run(0.5);
+    expect(h.player.bank).toBeGreaterThan(20 * DEG);
+    const heading = h.player.heading;
+    h.player.queueLook(0.3, 0);
+    h.run(h.dt);
+    expect(Math.abs(h.player.heading - heading)).toBeGreaterThan(0.05);
   });
 });
 
@@ -201,7 +217,7 @@ describe('grapple onto the train', () => {
     let matched = 0;
     let steps = 0;
     let turned = 0;
-    h.run(G.velocityMatchTime * 2.5);
+    h.run(2.5);
     h.run(6, undefined, () => {
       car.getVelocity(cv);
       steps++;
@@ -278,10 +294,10 @@ describe('real stalls (D41)', () => {
   it('a stall loses lift, drops the nose and loses height, whatever the input', () => {
     const h = intoStall();
     const y0 = h.abs().y;
-    h.run(2); // still holding pull-up: the climb's momentum fades, then it falls
-    expect(h.player.glidePitch).toBeLessThan(-10 * DEG);
-    expect(h.player.stallSink).toBeLessThan(-3);
-    expect(h.player.verticalSpeed).toBeLessThan(-8);
+    h.run(2); // still holding pull-up: the climb's momentum fades, then it mushes down (D44: gentler)
+    expect(h.player.glidePitch).toBeLessThan(-5 * DEG);
+    expect(h.player.stallSink).toBeLessThan(-2);
+    expect(h.player.verticalSpeed).toBeLessThan(-4);
     expect(h.abs().y).toBeLessThan(y0 - 5);
   });
 
@@ -381,7 +397,7 @@ describe('the three together', () => {
     expect(h.grappleOnto(car)).toBe(true);
     h.run(4);
     h.input.hold('grapple', false);
-    h.run(0.5);
+    h.run(2); // fly clear of the train first
     expect(h.player.state).toBe('gliding');
     const flying = h.player.glideSpeed;
     // Rope onto the nearest solid in reach (a pillar, a beam, the floor...): it ties on and swings.
