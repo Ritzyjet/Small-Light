@@ -398,6 +398,12 @@ export const tuning = {
     flankCableBelow: [40, 120] as Range,
     /** Minimum gap between loose obstacles. */
     looseGap: 20,
+    /** D53: each mesa tier is this share of the one below (range), and this share as tall. */
+    mesaShrink: [0.45, 0.75] as Range,
+    mesaTierHeight: 0.8,
+    /** Chance a floating island carries a block, and that block's height. */
+    islandTowerChance: 0.5,
+    islandTowerHeight: [15, 90] as Range,
     /** Cluster cross-beams sit at least this high. */
     beamMinHeight: 30,
     /** Track outline spacing for clearance checks (m). */

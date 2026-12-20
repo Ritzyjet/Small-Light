@@ -281,7 +281,8 @@ describe('grapple onto the train', () => {
     expect(h.player.stalled).toBe(false);
     h.input.move.set(0, 0);
     h.run(5);
-    expect(['gliding', 'grounded']).toContain(h.player.state);
+    // The chamber is dense now (D53): it may also have met a wall and be running, climbing or falling.
+    expect(h.player.state).not.toBe('recovering');
     expect(h.player.catchCount).toBe(0);
   });
 

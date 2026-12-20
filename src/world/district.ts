@@ -88,6 +88,12 @@ export interface ObstacleFieldDef {
   };
   /** Cables hanging from the ceiling (lost in fog above). */
   cables: { count: number; thickness: number; bottom: [min: number, max: number] };
+  /** D53: stepped plateaus rising from the floor, each tier smaller than the one below. */
+  mesas?: { count: number; width: [min: number, max: number]; height: [min: number, max: number]; tiers: [min: number, max: number] };
+  /** D53: slabs floating in mid-air (some carry a block on top), to land on, run along and climb. */
+  islands?: { count: number; width: [min: number, max: number]; thickness: [min: number, max: number]; altitude: [min: number, max: number] };
+  /** D53: huge blocks hanging out of the ceiling's fog. */
+  hanging?: { count: number; width: [min: number, max: number]; bottom: [min: number, max: number] };
   /** Horizontal clearance kept around the rail loop and updraft columns. */
   railClearance: number;
   updraftClearance: number;

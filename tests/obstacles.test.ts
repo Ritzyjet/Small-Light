@@ -57,12 +57,12 @@ describe('obstacle field', () => {
       }
 
       // The train's swept path: a ray along the loop at car height, and above it where a towed player flies.
-      const rail = new RailLoop(testChamber.rails[0]!);
       const p0 = new Vector3();
       const p1 = new Vector3();
       const tan = new Vector3();
       const step = 20;
-      for (const lift of [tuning.train.carHeight / 2, 25]) {
+      for (const def of testChamber.rails) for (const lift of [tuning.train.carHeight / 2, 25]) {
+        const rail = new RailLoop(def);
         for (let s = 0; s < rail.length; s += step) {
           rail.sample(s, p0, tan);
           rail.sample(s + step, p1, tan);
@@ -70,7 +70,7 @@ describe('obstacle field', () => {
           p1.y += lift;
           dir.subVectors(p1, p0);
           const len = dir.length();
-          if (collision.raycast(p0, dir.normalize(), len, hit)) blocked.push(`rail +${lift} at ${hit.point.toArray().map(Math.round)}`);
+          if (collision.raycast(p0, dir.normalize(), len, hit)) blocked.push(`${def.id} +${lift} at ${hit.point.toArray().map(Math.round)}`);
         }
       }
 

@@ -123,15 +123,28 @@ export const testChamber = defineDistrict({
     { base: [-650, 0, -5500], radius: 85, height: 1300, speed: 28 },
     // Beside the spire's northwest corner, all the way up.
     { base: [-470, 0, -2140], radius: 45, height: 1500, speed: 26 },
+    // Playtest 3 (D53): many more columns, spread over the whole floor.
+    { base: [900, 0, -1250], radius: 70, height: 1100, speed: 24 },
+    { base: [-1000, 0, -850], radius: 70, height: 1000, speed: 22 },
+    { base: [150, 0, -1950], radius: 55, height: 950, speed: 22 },
+    { base: [-1100, 0, -2950], radius: 75, height: 1250, speed: 26 },
+    { base: [1000, 0, -3800], radius: 70, height: 1150, speed: 24 },
+    { base: [100, 0, -5800], radius: 70, height: 1100, speed: 24 },
+    { base: [-1150, 0, -6100], radius: 70, height: 1000, speed: 22 },
+    { base: [650, 0, -5000], radius: 60, height: 800, speed: 22 },
   ],
 
   obstacles: {
     min: [-1420, -400, -6400],
     max: [1420, 1400, -600],
-    pillars: { count: 70, width: [8, 30], height: [150, 1100] },
-    fins: { count: 30, thickness: 6, length: [30, 110], height: [180, 750] },
-    clusters: { count: 9, radius: 75, pillars: [6, 10], width: [5, 12], height: [120, 520], minGap: 12, beamChance: 0.6, beamThickness: 3 },
-    cables: { count: 140, thickness: 1.4, bottom: [120, 700] },
+    // Playtest 3 (D53): far less open space, much more height variation.
+    mesas: { count: 34, width: [70, 240], height: [60, 650], tiers: [1, 4] },
+    islands: { count: 60, width: [30, 130], thickness: [8, 30], altitude: [120, 1000] },
+    hanging: { count: 30, width: [40, 150], bottom: [550, 1150] },
+    pillars: { count: 120, width: [8, 30], height: [150, 1300] },
+    fins: { count: 55, thickness: 6, length: [30, 110], height: [180, 900] },
+    clusters: { count: 14, radius: 75, pillars: [6, 10], width: [5, 12], height: [120, 620], minGap: 12, beamChance: 0.6, beamThickness: 3 },
+    cables: { count: 180, thickness: 1.4, bottom: [120, 700] },
     railClearance: 40,
     updraftClearance: 35,
     keepClear: [[SPIRE.x, SPIRE.z, SPIRE.half * Math.SQRT2 + BALCONY_DEPTH + 20]],
@@ -207,7 +220,36 @@ export const testChamber = defineDistrict({
         [400, 60, -520],
       ],
       pylonSpacing: 120,
-      trains: [{ cars: 5, start: 0 }],
+      trains: [{ cars: 5, start: 0 }, { cars: 4, start: 7500 }],
+    },
+    {
+      // D53: a loop climbing round the spire, through its updraft.
+      id: 'spire-loop',
+      points: [
+        [-80, 220, -2300],
+        [-150, 450, -2030],
+        [-480, 640, -2020],
+        [-620, 380, -2380],
+        [-450, 110, -2620],
+        [-150, 300, -2580],
+      ],
+      pylonSpacing: 110,
+      trains: [{ cars: 4, start: 0 }, { cars: 3, start: 1000 }],
+    },
+    {
+      // D53: a loop over the far floor, beyond the chasm.
+      id: 'far-loop',
+      points: [
+        [600, 90, -4100],
+        [350, 380, -4450],
+        [-150, 540, -4650],
+        [-500, 200, -5200],
+        [-200, 60, -5600],
+        [400, 260, -5500],
+        [750, 430, -4850],
+      ],
+      pylonSpacing: 120,
+      trains: [{ cars: 4, start: 0 }, { cars: 4, start: 1800 }],
     },
   ],
 

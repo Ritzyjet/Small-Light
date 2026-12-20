@@ -212,6 +212,76 @@ export function generateObstacles(def: DistrictDef, field: ObstacleFieldDef, rng
   const tries = t.placementAttempts;
   const randomXZ = (r: Rng): [number, number] => [r.range(field.min[0], field.max[0]), r.range(field.min[2], field.max[2])];
 
+  // D53: big landforms first, so they get room. Mesas: stepped plateaus from the floor.
+  const mesaRng = rng.fork('mesas');
+  const ms = field.mesas;
+  for (let k = 0, attempts = 0; ms && k < ms.count && attempts < ms.count * tries; attempts++) {
+    const [x, z] = randomXZ(mesaRng);
+    const w = mesaRng.range(ms.width[0], ms.width[1]);
+    const d = mesaRng.range(ms.width[0], ms.width[1]);
+    const r = Math.hypot(w, d) / 2;
+    if (!free(x, z, r, t.looseGap)) continue;
+    placed.push({ x, z, r });
+    k++;
+    const tiers = mesaRng.int(ms.tiers[0], ms.tiers[1]);
+    let top = mesaRng.range(ms.height[0], ms.height[1]) / tiers;
+    let bottom = base;
+    let cx = x;
+    let cz = z;
+    let tw = w;
+    let td = d;
+    const material = mesaRng.chance(0.5) ? 'rock' : 'dark';
+    for (let i = 0; i < tiers; i++) {
+      out.push({ center: [cx, (bottom + top) / 2, cz], size: [tw, top - bottom, td], material });
+      // The next tier: smaller, shifted within this one, a bit shorter.
+      const shrink = mesaRng.range(t.mesaShrink[0], t.mesaShrink[1]);
+      const nw = tw * shrink;
+      const nd = td * shrink;
+      cx += mesaRng.range(-(tw - nw) / 2, (tw - nw) / 2);
+      cz += mesaRng.range(-(td - nd) / 2, (td - nd) / 2);
+      tw = nw;
+      td = nd;
+      bottom = top;
+      top += mesaRng.range(ms.height[0], ms.height[1]) / tiers * t.mesaTierHeight;
+    }
+  }
+
+  // Floating islands, some with a block standing on them.
+  const islandRng = rng.fork('islands');
+  const is = field.islands;
+  for (let k = 0, attempts = 0; is && k < is.count && attempts < is.count * tries; attempts++) {
+    const [x, z] = randomXZ(islandRng);
+    const w = islandRng.range(is.width[0], is.width[1]);
+    const d = islandRng.range(is.width[0], is.width[1]);
+    const r = Math.hypot(w, d) / 2;
+    if (!free(x, z, r, t.looseGap)) continue;
+    placed.push({ x, z, r });
+    k++;
+    const thick = islandRng.range(is.thickness[0], is.thickness[1]);
+    const y = islandRng.range(is.altitude[0], is.altitude[1]);
+    out.push({ center: [x, y, z], size: [w, thick, d], rotationDeg: [0, islandRng.range(0, 90), 0], material: 'rock' });
+    if (islandRng.chance(t.islandTowerChance)) {
+      const tw = w * islandRng.range(0.2, 0.45);
+      const th = islandRng.range(t.islandTowerHeight[0], t.islandTowerHeight[1]);
+      out.push({ center: [x, y + thick / 2 + th / 2, z], size: [tw, th, tw], material: 'dark' });
+    }
+  }
+
+  // Blocks hanging out of the fog above.
+  const hangRng = rng.fork('hanging');
+  const hg = field.hanging;
+  for (let k = 0, attempts = 0; hg && k < hg.count && attempts < hg.count * tries; attempts++) {
+    const [x, z] = randomXZ(hangRng);
+    const w = hangRng.range(hg.width[0], hg.width[1]);
+    const d = hangRng.range(hg.width[0], hg.width[1]);
+    const r = Math.hypot(w, d) / 2;
+    if (!free(x, z, r, t.looseGap)) continue;
+    placed.push({ x, z, r });
+    k++;
+    const bottom = hangRng.range(hg.bottom[0], hg.bottom[1]);
+    out.push({ center: [x, (bottom + ceiling) / 2, z], size: [w, ceiling - bottom, d], material: hangRng.chance(0.5) ? 'dark' : 'metal' });
+  }
+
   // Weave clusters: dense pillars joined by beams at varied heights.
   const clusterRng = rng.fork('clusters');
   const c = field.clusters;
