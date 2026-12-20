@@ -293,8 +293,8 @@ async function main(): Promise<void> {
       gust.update(dt);
       fade.set(player.catchFade);
       lighting.update(freeCamera ? null : interp);
-      streaks.update(dt, rig.camera, freeCamera ? 0 : player.speed, !playerCamera.reduceMotion && player.airborne);
-      wind?.update(dt, freeCamera ? 0 : player.speed, player.verticalSpeed, !freeCamera && player.airborne);
+      streaks.update(dt, rig.camera, freeCamera ? 0 : player.rushSpeed, !playerCamera.reduceMotion && player.airborne);
+      wind?.update(dt, freeCamera ? 0 : player.rushSpeed, player.verticalSpeed, !freeCamera && player.airborne);
       if (rope) {
         if (player.shotsFired !== heard.shots) rope.throw();
         if (player.ropeTies !== heard.ties) rope.tie();

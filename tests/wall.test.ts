@@ -41,6 +41,17 @@ describe('wall running', () => {
     expect(Math.abs(h.abs().z - (FACE_Z - tuning.capsule.radius))).toBeLessThan(0.6);
   });
 
+  it('a run builds speed like a dive, and rushes louder and wider than its speed (D52)', () => {
+    const h = makeHarness({ updrafts: false });
+    glideAlongFace(h, -140, 20);
+    h.run(0.2, () => h.player.state === 'wallrunning');
+    const v0 = h.player.speed;
+    h.run(1.5);
+    expect(h.player.state).toBe('wallrunning');
+    expect(h.player.speed).toBeGreaterThan(v0 + W.runBoost * 1.5 * 0.8);
+    expect(h.player.rushSpeed).toBeCloseTo(h.player.speed * W.rushMultiplier, 5);
+  });
+
   it('running off the end of the wall carries on as a fall at speed; Space then unfurls into a glide', () => {
     const h = makeHarness({ updrafts: false });
     glideAlongFace(h, 100, 30);

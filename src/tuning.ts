@@ -110,13 +110,13 @@ export const tuning = {
     runMinSpeed: 8,
     /** ...and with at least this share of the horizontal speed along the wall (not into it). */
     runMinAlongShare: 0.5,
-    /** Holding W runs up to this speed... */
-    runSpeed: 16,
-    runAcceleration: 6,
-    /** ...and speed above it fades only this slowly (m/s²), down to... */
-    runFriction: 0.4,
-    /** ...with this cap, bled at `runOverspeedBleed` m/s². */
-    runMaxSpeed: 55,
+    /** D52: a run speeds up like a dive at this rate (m/s²)... */
+    runBoost: 6,
+    /** ...plus this much more with W held; S brakes at runBrake... */
+    runAcceleration: 5,
+    runBrake: 12,
+    /** ...up to this cap; faster entries bleed down at `runOverspeedBleed` m/s². */
+    runMaxSpeed: 65,
     runOverspeedBleed: 8,
     /** Gravity is off for the first moments on the wall, then builds to this share of g by runMaxTime. */
     runStickTime: 0.6,
@@ -133,6 +133,8 @@ export const tuning = {
     /** Space leaves a run: away from the wall and up (m/s), keeping the speed along it. */
     jumpOut: 8,
     jumpUp: 7,
+    /** Wind, streaks and view treat a wall run as this many times its speed. */
+    rushMultiplier: 1.7,
     /** Speed toward the wall that keeps feet and hands on it. */
     stickSpeed: 2,
 

@@ -192,6 +192,14 @@ export class Player {
     return this.state === 'falling' || this.state === 'gliding' || this.state === 'towed' || this.state === 'wallrunning';
   }
 
+  /**
+   * Speed as the wind, streaks and view feel it (D52): a wall run rushes like a much faster dive, with
+   * the wall streaming past a meter away.
+   */
+  get rushSpeed(): number {
+    return this.state === 'wallrunning' ? this.speed * tuning.wall.rushMultiplier : this.speed;
+  }
+
   /** +1 when the wall being run along is on the right, -1 on the left (for the lean). */
   get wallSide(): number {
     const rx = Math.cos(this.heading);
@@ -743,11 +751,11 @@ export class Player {
     v.x -= n.x * into;
     v.z -= n.z * into;
     const h = Math.hypot(v.x, v.z);
+    // D52: a run builds speed like a dive (more with W held); S brakes.
     let speed = h;
-    if (input.move.y > 0 && speed < w.runSpeed) speed = Math.min(w.runSpeed, speed + w.runAcceleration * dt);
-    else if (input.move.y < 0) speed = Math.max(0, speed - w.runAcceleration * dt);
+    if (input.move.y < 0) speed = Math.max(0, speed - w.runBrake * dt);
     else if (speed > w.runMaxSpeed) speed = Math.max(w.runMaxSpeed, speed - w.runOverspeedBleed * dt);
-    else speed = Math.max(0, speed - w.runFriction * dt);
+    else speed = Math.min(w.runMaxSpeed, speed + (w.runBoost + (input.move.y > 0 ? w.runAcceleration : 0)) * dt);
     if (h > 1e-6) {
       v.x *= speed / h;
       v.z *= speed / h;
