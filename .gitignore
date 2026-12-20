@@ -1,4 +1,18 @@
+# Installed packages and build output
 node_modules/
 dist/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.claude/settings.local.json
+
+# OS and editor clutter
 .DS_Store
 *.log
