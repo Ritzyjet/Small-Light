@@ -1,0 +1,244 @@
+import {
+  AdditiveBlending,
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  CanvasTexture,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  HemisphereLight,
+  InstancedMesh,
+  MathUtils,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Points,
+  PointsMaterial,
+  Quaternion,
+  RingGeometry,
+  TorusGeometry,
+  Vector3,
+} from 'three';
+import type { Scene } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { FloatingOrigin } from '../core/floatingOrigin';
+import type { Rng } from '../core/rng';
+import { tuning } from '../tuning';
+import type { SolidMaterial } from './district';
+import { renderGeometries, solidGeometry } from './districtGeometry';
+import type { DistrictPhysics } from './districtPhysics';
+
+/**
+ * Renders a district: merged solids per material, glowing bands, rail beam, vents, updraft motes,
+ * the train, far landmarks and lights. Few lights, no shadows, emissive strips for bloom (GDD 9).
+ * About a dozen draw calls for the whole chamber.
+ */
+export interface DistrictVisuals {
+  /** Per rendered frame. `highlight` is the tow-able the grapple would pick (shimmer). */
+  update(dt: number, time: number, highlight: string | null): void;
+}
+
+export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, origin: FloatingOrigin, rng: Rng): DistrictVisuals {
+  const def = physics.def;
+  const pal = def.palette;
+  const zero = origin.toLocal(new Vector3());
+
+  // Lights: direction-only, so never rebased.
+  const hemi = new HemisphereLight(pal.sky, pal.ground, 0.9);
+  hemi.userData.noRebase = true;
+  const rim = new DirectionalLight(pal.rim, 0.55);
+  rim.position.set(-0.4, 0.6, -1);
+  rim.userData.noRebase = true;
+  rim.target.userData.noRebase = true;
+  scene.add(hemi, rim, rim.target);
+
+  // Solids, merged per material.
+  const materials: Record<SolidMaterial, MeshStandardMaterial> = {
+    rock: new MeshStandardMaterial({ color: pal.rock, roughness: 0.95, metalness: 0.05 }),
+    metal: new MeshStandardMaterial({ color: pal.metal, roughness: 0.7, metalness: 0.35 }),
+    dark: new MeshStandardMaterial({ color: pal.dark, roughness: 0.9, metalness: 0.2 }),
+  };
+  for (const [material, geometry] of renderGeometries(physics.expanded.solids)) {
+    const mesh = new Mesh(geometry, materials[material]);
+    mesh.position.copy(zero);
+    mesh.name = `${def.id}:${material}`;
+    scene.add(mesh);
+  }
+
+  // Rail beam (visual only).
+  const beamGeometry = mergeGeometries(physics.expanded.beams.map((b) => solidGeometry(b)), false);
+  if (beamGeometry) {
+    const beam = new Mesh(beamGeometry, materials.metal);
+    beam.position.copy(zero);
+    scene.add(beam);
+  }
+
+  // Glowing bands on ribs: HDR color above 1 feeds the bloom.
+  const glow = new Color(...pal.glow);
+  if (physics.expanded.bands.length > 0) {
+    const bandGeometry = mergeGeometries(physics.expanded.bands.map((b) => solidGeometry(b)), false);
+    if (bandGeometry) {
+      const bands = new Mesh(bandGeometry, new MeshBasicMaterial({ color: glow }));
+      bands.position.copy(zero);
+      scene.add(bands);
+    }
+  }
+
+  // Vents: a glowing ring and a dark grate disc at each updraft base.
+  const heat = new Color(...pal.heat);
+  const ventParts: BufferGeometry[] = [];
+  const grateParts: BufferGeometry[] = [];
+  for (const u of def.updrafts) {
+    const ring = new RingGeometry(u.radius * 0.82, u.radius, 48);
+    ring.rotateX(-Math.PI / 2);
+    ring.translate(u.base[0], u.base[1] + 0.08, u.base[2]);
+    ventParts.push(ring);
+    const grate = new CylinderGeometry(u.radius * 0.82, u.radius * 0.82, 0.3, 48);
+    grate.translate(u.base[0], u.base[1] + 0.15, u.base[2]);
+    grateParts.push(grate);
+  }
+  if (ventParts.length) {
+    const rings = new Mesh(mergeGeometries(ventParts), new MeshBasicMaterial({ color: heat }));
+    rings.position.copy(zero);
+    const grates = new Mesh(mergeGeometries(grateParts), new MeshStandardMaterial({ color: 0x2a1a12, emissive: new Color(0.35, 0.12, 0.04), roughness: 1 }));
+    grates.position.copy(zero);
+    scene.add(rings, grates);
+  }
+
+  const motes = buildUpdraftMotes(physics, origin, rng.fork('motes'), heat);
+  scene.add(motes.points);
+
+  const train = buildTrainVisual(physics);
+  scene.add(train.mesh);
+
+  // Far landmarks: impostor shells, pre-hazed, unaffected by scene fog so they read from far away.
+  const landmarks: Array<{ mesh: Mesh; spin: number }> = [];
+  for (const l of def.landmarks) {
+    const mesh = new Mesh(new TorusGeometry(l.radius, l.tube, 12, 160), new MeshBasicMaterial({ color: new Color(...l.color), fog: false }));
+    mesh.position.copy(origin.toLocal(new Vector3(...l.center)));
+    mesh.rotation.x = MathUtils.degToRad(l.tiltDeg);
+    scene.add(mesh);
+    landmarks.push({ mesh, spin: MathUtils.degToRad(l.spinRate) });
+  }
+
+  return {
+    update(dt, time, highlight) {
+      motes.update(dt);
+      train.update(time, highlight);
+      for (const l of landmarks) l.mesh.rotation.z += l.spin * dt;
+    },
+  };
+}
+
+/** Drifting motes that make updraft columns readable (GDD 4). Positions are recomputed per frame in local space. */
+function buildUpdraftMotes(physics: DistrictPhysics, origin: FloatingOrigin, rng: Rng, heat: Color) {
+  const defs = physics.def.updrafts;
+  const per = tuning.updraft.motesPerColumn;
+  const count = per * defs.length;
+  const column = new Uint16Array(count);
+  const angle = new Float32Array(count);
+  const radius = new Float32Array(count);
+  const height = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    column[i] = Math.floor(i / per);
+    angle[i] = rng.range(0, Math.PI * 2);
+    radius[i] = Math.sqrt(rng.next()) * 0.9;
+    height[i] = rng.next();
+  }
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new BufferAttribute(colors, 3));
+  const material = new PointsMaterial({
+    map: softDot(),
+    size: tuning.updraft.moteSize,
+    sizeAttenuation: true,
+    vertexColors: true,
+    transparent: true,
+    blending: AdditiveBlending,
+    depthWrite: false,
+  });
+  const points = new Points(geometry, material);
+  points.frustumCulled = false;
+  points.userData.noRebase = true;
+
+  return {
+    points,
+    update(dt: number) {
+      const o = origin.offset;
+      for (let i = 0; i < count; i++) {
+        const d = defs[column[i]!]!;
+        height[i] = (height[i]! + (dt * d.speed * tuning.updraft.moteRise) / d.height) % 1;
+        angle[i] = angle[i]! + dt * 0.15;
+        const h = height[i]!;
+        const r = radius[i]! * d.radius * (1 + h * 0.3);
+        positions[i * 3] = d.base[0] + Math.cos(angle[i]!) * r - o.x;
+        positions[i * 3 + 1] = d.base[1] + h * d.height - o.y;
+        positions[i * 3 + 2] = d.base[2] + Math.sin(angle[i]!) * r - o.z;
+        // Fade in at the bottom and out at the top.
+        const fade = Math.min(1, h * 8) * (1 - MathUtils.smoothstep(h, 0.6, 1)) * 0.6;
+        colors[i * 3] = heat.r * fade;
+        colors[i * 3 + 1] = heat.g * fade;
+        colors[i * 3 + 2] = heat.b * fade;
+      }
+      geometry.attributes.position!.needsUpdate = true;
+      geometry.attributes.color!.needsUpdate = true;
+    },
+  };
+}
+
+/** A soft round dot (white center, black edge): with additive blending the black adds nothing. */
+function softDot(): CanvasTexture {
+  const size = 32;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.35, '#a0a0a0');
+    g.addColorStop(1, '#000000');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
+  return new CanvasTexture(canvas);
+}
+
+/** One instanced mesh for every car of every train; the grapple candidate shimmers. */
+function buildTrainVisual(physics: DistrictPhysics) {
+  const t = tuning.train;
+  const cars = physics.trains.flatMap((train) => train.cars);
+  const geometry = new BoxGeometry(t.carWidth, t.carHeight, t.carLength);
+  const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.4 });
+  const mesh = new InstancedMesh(geometry, material, Math.max(1, cars.length));
+  mesh.frustumCulled = false;
+  mesh.userData.noRebase = true;
+  const m = new Matrix4();
+  const q = new Quaternion();
+  const s = new Vector3(1, 1, 1);
+  const p = new Vector3();
+  const tan = new Vector3();
+  const up = new Vector3(0, 1, 0);
+  const base = new Color(0x3a3f4e);
+  const lit = new Color(1.6, 1.25, 0.8);
+  const c = new Color();
+
+  return {
+    mesh,
+    update(time: number, highlight: string | null) {
+      cars.forEach((car, i) => {
+        car.train.carTransform(car.index, p, tan);
+        p.sub(car.train.origin.offset);
+        q.setFromAxisAngle(up, Math.atan2(tan.x, tan.z));
+        mesh.setMatrixAt(i, m.compose(p, q, s));
+        const shimmer = car.id === highlight ? 0.35 + 0.35 * Math.sin(time * Math.PI * 2 * tuning.grapple.shimmerRate) : 0;
+        mesh.setColorAt(i, c.copy(base).lerp(lit, Math.max(0, shimmer)));
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    },
+  };
+}

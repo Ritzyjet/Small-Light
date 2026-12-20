@@ -1,0 +1,166 @@
+import { BoxGeometry, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
+import type { BufferGeometry } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Rng } from '../core/rng';
+import { tuning } from '../tuning';
+import type { DistrictDef, SolidDef, SolidMaterial, Vec3 } from './district';
+import { RailLoop } from './train';
+
+/**
+ * Turns district data into the full list of static solids (authored solids plus seeded ribs,
+ * scatter blocks and rail pylons) and merged geometry for rendering and collision.
+ * Pure: no scene, no renderer, so tests can build the same collision the game uses.
+ */
+
+export interface Band {
+  center: Vec3;
+  size: Vec3;
+}
+
+export interface ExpandedDistrict {
+  solids: SolidDef[];
+  /** Glowing bands on ribs (visual only). */
+  bands: Band[];
+  /** Rail beam segments (visual only: the train passes through the player, see DECISIONS). */
+  beams: SolidDef[];
+}
+
+export function expandDistrict(def: DistrictDef, rng: Rng): ExpandedDistrict {
+  const solids: SolidDef[] = [...def.solids];
+  const bands: Band[] = [];
+  const beams: SolidDef[] = [];
+
+  const ribRng = rng.fork('ribs');
+  for (const row of def.ribs) {
+    const from = new Vector3(...row.from);
+    const to = new Vector3(...row.to);
+    const length = from.distanceTo(to);
+    const along = to.clone().sub(from).normalize();
+    const inward = new Vector3(...row.inward);
+    const alongX = Math.abs(along.x) > Math.abs(along.z);
+    for (let d = 0; d <= length; d += row.spacing) {
+      const p = from.clone().addScaledVector(along, d).addScaledVector(inward, row.depth / 2);
+      const size: Vec3 = alongX ? [row.width, row.height, row.depth] : [row.depth, row.height, row.width];
+      solids.push({ center: [p.x, row.height / 2, p.z], size, material: 'dark' });
+      if (ribRng.chance(row.bandChance)) {
+        const y = ribRng.range(0.05, 0.9) * row.height;
+        const s: Vec3 = [size[0] + 0.6, tuning.chamber.bandHeight, size[2] + 0.6];
+        bands.push({ center: [p.x, y, p.z], size: s });
+      }
+    }
+  }
+
+  const floorTops = def.solids.filter((s) => !s.rotationDeg && Math.abs(s.center[1] + s.size[1] / 2) < 0.01);
+  const onFloor = (x: number, z: number, margin: number) =>
+    floorTops.some(
+      (s) =>
+        x > s.center[0] - s.size[0] / 2 + margin &&
+        x < s.center[0] + s.size[0] / 2 - margin &&
+        z > s.center[2] - s.size[2] / 2 + margin &&
+        z < s.center[2] + s.size[2] / 2 - margin,
+    );
+
+  const rails = def.rails.map((r) => new RailLoop(r));
+  const railPos = new Vector3();
+  const railTan = new Vector3();
+  const nearRail = (x: number, z: number, clearance: number) =>
+    def.rails.some((r) => {
+      const dx = Math.abs(x - r.center[0]);
+      const dz = z - r.center[2];
+      if (Math.abs(dz) <= r.halfLength) return Math.abs(dx - r.radius) < clearance;
+      const cz = dz > 0 ? r.halfLength : -r.halfLength;
+      return Math.abs(Math.hypot(x - r.center[0], dz - cz) - r.radius) < clearance;
+    });
+  const nearUpdraft = (x: number, z: number, clearance: number) =>
+    def.updrafts.some((u) => Math.hypot(x - u.base[0], z - u.base[2]) < u.radius + clearance);
+
+  const scatterRng = rng.fork('scatter');
+  for (const sc of def.scatter) {
+    let placed = 0;
+    for (let attempt = 0; attempt < sc.count * 4 && placed < sc.count; attempt++) {
+      const x = scatterRng.range(sc.min[0], sc.max[0]);
+      const z = scatterRng.range(sc.min[2], sc.max[2]);
+      const w = scatterRng.range(sc.size[0], sc.size[1]);
+      const d = scatterRng.range(sc.size[0], sc.size[1]);
+      const h = scatterRng.range(sc.height[0], sc.height[1]);
+      const r = Math.hypot(w, d) / 2;
+      if (Math.abs(x - sc.clearLaneX) < sc.clearLaneHalfWidth + r) continue;
+      if (!onFloor(x, z, r) || nearRail(x, z, r + 10) || nearUpdraft(x, z, r + 15)) continue;
+      solids.push({ center: [x, sc.min[1] + h / 2, z], size: [w, h, d], material: scatterRng.chance(0.5) ? 'metal' : 'rock' });
+      placed++;
+    }
+  }
+
+  const t = tuning.chamber;
+  rails.forEach((rail) => {
+    const segments = Math.ceil(rail.length / t.beamSegmentLength);
+    const step = rail.length / segments;
+    for (let i = 0; i < segments; i++) {
+      rail.sample((i + 0.5) * step, railPos, railTan);
+      const yaw = MathUtils.radToDeg(Math.atan2(railTan.x, railTan.z));
+      beams.push({
+        center: [railPos.x, railPos.y - t.beamHeight / 2, railPos.z],
+        size: [t.beamWidth, t.beamHeight, step + 0.2],
+        rotationDeg: [0, yaw, 0],
+        material: 'metal',
+      });
+    }
+    const pylons = Math.floor(rail.length / rail.def.pylonSpacing);
+    for (let i = 0; i < pylons; i++) {
+      rail.sample(i * rail.def.pylonSpacing, railPos, railTan);
+      if (!onFloor(railPos.x, railPos.z, t.pylonSize)) continue;
+      const h = railPos.y - t.beamHeight;
+      solids.push({ center: [railPos.x, h / 2, railPos.z], size: [t.pylonSize, h, t.pylonSize], material: 'metal' });
+    }
+  });
+
+  return { solids, bands, beams };
+}
+
+const tmpMatrix = new Matrix4();
+const tmpQuat = new Quaternion();
+const tmpEuler = new Euler();
+const tmpPos = new Vector3();
+const tmpScale = new Vector3(1, 1, 1);
+
+/** A unit-transformed box geometry for one solid, in absolute coordinates. */
+export function solidGeometry(s: { center: Vec3; size: Vec3; rotationDeg?: Vec3 }): BufferGeometry {
+  const g = new BoxGeometry(s.size[0], s.size[1], s.size[2]);
+  const r = s.rotationDeg ?? [0, 0, 0];
+  tmpEuler.set(MathUtils.degToRad(r[0]), MathUtils.degToRad(r[1]), MathUtils.degToRad(r[2]));
+  tmpQuat.setFromEuler(tmpEuler);
+  tmpMatrix.compose(tmpPos.set(...s.center), tmpQuat, tmpScale);
+  g.applyMatrix4(tmpMatrix);
+  return g;
+}
+
+/** Merged geometry of all solids, for the BVH. Normals and UVs dropped: collision needs positions only. */
+export function colliderGeometry(solids: readonly SolidDef[]): BufferGeometry {
+  const parts = solids.map((s) => {
+    const g = solidGeometry(s);
+    g.deleteAttribute('normal');
+    g.deleteAttribute('uv');
+    return g;
+  });
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((g) => g.dispose());
+  if (!merged) throw new Error('collider merge failed');
+  return merged;
+}
+
+/** Merged render geometry per material. */
+export function renderGeometries(solids: readonly SolidDef[]): Map<SolidMaterial, BufferGeometry> {
+  const groups = new Map<SolidMaterial, BufferGeometry[]>();
+  for (const s of solids) {
+    const list = groups.get(s.material) ?? [];
+    list.push(solidGeometry(s));
+    groups.set(s.material, list);
+  }
+  const out = new Map<SolidMaterial, BufferGeometry>();
+  for (const [material, parts] of groups) {
+    const merged = mergeGeometries(parts, false);
+    parts.forEach((g) => g.dispose());
+    if (merged) out.set(material, merged);
+  }
+  return out;
+}

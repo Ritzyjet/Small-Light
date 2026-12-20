@@ -42,7 +42,9 @@ export class FloatingOrigin {
 
   /** Rebases if `focusLocal` is beyond the threshold. Returns true if it did. */
   update(focusLocal: Vector3): boolean {
-    if (focusLocal.lengthSq() <= this.rebaseDistance * this.rebaseDistance) return false;
+    const d2 = focusLocal.lengthSq();
+    // A non-finite focus (a physics bug) must never poison the offset.
+    if (!Number.isFinite(d2) || d2 <= this.rebaseDistance * this.rebaseDistance) return false;
     const s = this.snap;
     this.shift.set(Math.round(focusLocal.x / s) * s, Math.round(focusLocal.y / s) * s, Math.round(focusLocal.z / s) * s);
     this.rebase(this.shift);
@@ -52,6 +54,7 @@ export class FloatingOrigin {
   /** Moves the local origin by `shift` (in current local coordinates). */
   rebase(shift: Vector3): void {
     if (shift.x === 0 && shift.y === 0 && shift.z === 0) return;
+    if (!Number.isFinite(shift.x + shift.y + shift.z)) return;
     const delta = shift.clone();
     for (const child of this.root.children) {
       if (child.userData.noRebase) continue;

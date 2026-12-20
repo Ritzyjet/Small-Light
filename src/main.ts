@@ -1,20 +1,30 @@
-import { Color, Scene } from 'three';
-import type { Vector3, WebGLRenderer } from 'three';
+import { Color, MathUtils, Scene, Vector3 } from 'three';
+import type { WebGLRenderer } from 'three';
 import { CameraRig } from './core/camera';
 import { FloatingOrigin } from './core/floatingOrigin';
 import { Input } from './core/input';
+import type { Action } from './core/input';
 import { Loop } from './core/loop';
 import { Rng, seedFromSearch } from './core/rng';
-import { loadSave, loadSettings, writeSettings } from './core/save';
+import { loadSave, loadSettings, writeSave, writeSettings } from './core/save';
+import { testChamber } from './data/districts/testChamber';
 import { FlyCam } from './debug/flyCam';
 import type { StatsOverlay } from './debug/stats';
+import { Avatar } from './player/avatar';
+import { Player } from './player/player';
+import type { ViewInfo } from './player/player';
+import { PlayerCamera } from './player/playerCamera';
+import { Gust, ScreenFade } from './render/effects';
 import { PostChain } from './render/post';
 import { detectQuality, parseQuality, pixelRatioFor } from './render/quality';
 import { applyFog, createRenderer } from './render/renderer';
 import type { QualityPreset } from './tuning';
 import { tuning } from './tuning';
 import { showFatal, showTitle } from './ui/title';
-import { TELEPORTS, buildTestScene } from './world/testScene';
+import { buildDistrictPhysics } from './world/districtPhysics';
+import { buildDistrictVisuals } from './world/districtVisuals';
+
+const ACTIONS: Action[] = ['jump', 'grapple', 'stride', 'recover', 'interact'];
 
 async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
@@ -37,23 +47,64 @@ async function main(): Promise<void> {
   }
   renderer.setPixelRatio(pixelRatioFor(quality));
 
+  // World.
+  const district = testChamber;
+  const rng = new Rng(seed);
   const scene = new Scene();
-  scene.background = new Color(tuning.fog.color);
+  tuning.fog.color = district.palette.fog;
+  scene.background = new Color(district.palette.fog);
   const fog = applyFog(scene);
   const rig = new CameraRig(container.clientWidth / Math.max(1, container.clientHeight));
   const origin = new FloatingOrigin(scene, tuning.origin.rebaseDistance, tuning.origin.snap);
-  const world = buildTestScene(scene, origin, new Rng(seed).fork('m0-test-scene'));
+  const physics = buildDistrictPhysics(district, origin, rng.fork(`district:${district.id}`));
+  scene.add(physics.colliderAnchor);
+  const visuals = buildDistrictVisuals(scene, physics, origin, rng.fork(`visuals:${district.id}`));
   const post = new PostChain(renderer, scene, rig.camera, quality);
   const input = new Input(renderer.domElement);
 
-  const start = TELEPORTS[0]!.position;
-  const fly = new FlyCam(rig, input, origin.toLocal(start));
-  rig.pitch = -0.15;
-  origin.onRebase((shift) => fly.onRebase(shift));
+  // Player, restored to the last safe ground if there is a save.
+  const save = loadSave(seed);
+  const spawnYaw = MathUtils.degToRad(district.spawn.yawDeg);
+  const start = save?.lastSafe ? new Vector3(...save.lastSafe) : new Vector3(...district.spawn.position);
+  const player = new Player(
+    {
+      collision: physics.collision,
+      updrafts: physics.updrafts,
+      towables: physics.towables,
+      origin,
+      catchAltitude: district.catchAltitude,
+      boundsMin: physics.boundsMin,
+      boundsMax: physics.boundsMax,
+    },
+    start,
+    spawnYaw,
+  );
+  rig.yaw = spawnYaw;
+  rig.pitch = -0.2;
+  const playerCamera = new PlayerCamera(rig, physics.collision);
+  playerCamera.reduceMotion = settings.reduceMotion;
+  const avatar = new Avatar(scene, physics.collision);
+  const gust = new Gust(scene, rng.fork('gust'));
+  const fade = new ScreenFade();
+  player.onCatchTeleport = (p) => gust.trigger(p);
 
-  const teleportAbsolute = (absolute: Vector3) => {
-    fly.teleport(origin.toLocal(absolute));
-    origin.update(fly.position);
+  // Debug free camera (F with ?debug).
+  const fly = new FlyCam(rig, input, player.position.clone().add(new Vector3(0, 3, 6)));
+  let freeCamera = false;
+
+  origin.onRebase((s) => {
+    player.onRebase(s);
+    playerCamera.onRebase(s);
+    avatar.onRebase(s);
+    gust.shift(s);
+    fly.onRebase(s);
+  });
+  origin.update(player.position);
+
+  const view: ViewInfo = { yaw: rig.yaw, forward: new Vector3(0, 0, -1) };
+  const updateView = () => {
+    view.yaw = rig.yaw;
+    rig.forward(view.forward);
   };
 
   const resize = () => {
@@ -74,44 +125,118 @@ async function main(): Promise<void> {
     writeSettings({ ...settings, quality: preset });
   };
 
+  const setFreeCamera = (on: boolean) => {
+    freeCamera = on;
+    if (on) fly.teleport(rig.camera.position.clone());
+  };
+
   let stats: StatsOverlay | null = null;
   if (debug) {
     const [{ StatsOverlay }, { createDebugPanel }] = await Promise.all([import('./debug/stats'), import('./debug/panel')]);
     stats = new StatsOverlay();
     createDebugPanel({
-      scene, fog, teleports: TELEPORTS, quality, seed,
-      teleport: (p) => teleportAbsolute(p.position),
+      scene,
+      fog,
+      quality,
+      seed,
+      teleports: district.teleports,
+      teleport: (abs, yaw) => {
+        if (freeCamera) fly.teleport(origin.toLocal(abs));
+        else player.teleport(abs, yaw);
+        rig.yaw = yaw;
+        origin.update(freeCamera ? fly.position : player.position);
+      },
+      launchGlide: () => {
+        player.startGlide(new Vector3(0, district.spawn.position[1] - 10, -110), tuning.glide.cruiseSpeed, 0);
+        origin.update(player.position);
+      },
+      triggerCatch: () => player.startCatch(),
+      stumble: () => player.stumble(player.position.clone().add(new Vector3(0, 0, -5).applyAxisAngle(new Vector3(0, 1, 0), player.heading))),
+      updrafts: physics.updrafts,
+      trains: physics.trains,
+      camera: playerCamera,
+      freeCamera: { get: () => freeCamera, set: setFreeCamera },
       rebuildPost: () => post.rebuild(),
       setQuality,
+      saveSettings: () => writeSettings({ ...settings, reduceMotion: playerCamera.reduceMotion }),
     });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyF' && !e.repeat) setFreeCamera(!freeCamera);
+    });
+    Object.assign(window, { __sl: { scene, renderer, rig, origin, player, physics, playerCamera, input, stats, tuning, view, fly, setFreeCamera } });
   }
 
-  // Exposed for debugging and automated checks only.
-  if (debug) {
-    Object.assign(window, { __sl: { scene, renderer, rig, origin, fly, stats, teleportAbsolute, tuning } });
-  }
+  let savedVersion = player.lastSafeVersion;
+  let saveTimer = 0;
+  let time = 0;
+  const interp = new Vector3();
+  const ropeTarget = new Vector3();
 
   const loop = new Loop({
     beginFrame(dt) {
       renderer.info.reset();
       input.update(dt);
+      // Mouse look steers the glider in flight, and orbits the camera otherwise.
+      if (!freeCamera && (player.state === 'gliding' || player.state === 'towed')) player.queueLook(input.look.x, input.look.y);
+      else if (!freeCamera) rig.addLook(input.look);
+      updateView();
     },
     fixedUpdate(dt) {
-      fly.fixedUpdate(dt);
+      physics.fixedUpdate(dt);
       origin.rebaseDistance = tuning.origin.rebaseDistance;
-      origin.update(fly.position);
+      if (freeCamera) {
+        fly.fixedUpdate(dt);
+        origin.update(fly.position);
+        return;
+      }
+      player.fixedUpdate(dt, input, view);
+      origin.update(player.position);
     },
     render(dt, alpha) {
-      fly.render(alpha);
-      world.update(dt);
+      time += dt;
+      interp.lerpVectors(player.previous, player.position, alpha);
+      if (freeCamera) {
+        fly.render(alpha);
+      } else {
+        const idle = input.move.lengthSq() === 0 && input.look.lengthSq() === 0 && !ACTIONS.some((a) => input.isDown(a));
+        playerCamera.update(dt, player, interp, idle);
+      }
+      updateView();
+
+      const canGrapple = !freeCamera && player.state !== 'towed' && player.state !== 'recovering' && player.grappleCooldown <= 0;
+      const candidate = canGrapple ? player.findGrappleTarget(view) : null;
+      visuals.update(dt, time, candidate?.id ?? null);
+      avatar.update(dt, player, interp, player.tow ? player.tow.target.getPoint(ropeTarget) : null);
+      gust.update(dt);
+      fade.set(player.catchFade);
+
+      // Persist the last safe ground (GDD 7), at most every couple of seconds.
+      saveTimer += dt;
+      if (player.lastSafeVersion !== savedVersion && saveTimer > tuning.catch.safeGroundContactTime) {
+        savedVersion = player.lastSafeVersion;
+        saveTimer = 0;
+        writeSave({ version: 1, seed, activatedNodes: save?.activatedNodes ?? [], lastSafe: player.lastSafe.toArray() as [number, number, number] });
+      }
+
       post.render(dt);
-      stats?.update(dt, renderer, { local: fly.position, offset: origin.offset, rebases: origin.rebaseCount, speed: fly.speed });
+      stats?.update(dt, renderer, {
+        local: freeCamera ? fly.position : player.position,
+        offset: origin.offset,
+        rebases: origin.rebaseCount,
+        speed: freeCamera ? fly.speed : player.speed,
+        extra: [
+          `state  ${freeCamera ? 'free camera' : player.displayState}${player.skidTimer > 0 ? ' (skid)' : ''}  air ${player.air.toFixed(1)} m/s`,
+          `glide  pitch ${(MathUtils.radToDeg(player.glidePitch)).toFixed(1)}°  bank ${(MathUtils.radToDeg(player.bank)).toFixed(0)}°  fov ${rig.camera.fov.toFixed(1)}`,
+          `tow    ${player.tow ? `${player.tow.target.id} ${player.tow.time.toFixed(1)} s` : candidate ? `candidate ${candidate.id}` : '-'}  release ${player.lastReleaseSpeed.toFixed(1)} m/s`,
+          `catch  ${player.catchCount}  safe ${player.lastSafe.toArray().map((v) => v.toFixed(0)).join(', ')}`,
+        ],
+      });
     },
   });
   loop.start();
 
   renderer.domElement.addEventListener('click', () => input.requestPointerLock());
-  await showTitle(loadSave(seed) !== null);
+  await showTitle(save !== null);
   input.requestPointerLock();
 }
 

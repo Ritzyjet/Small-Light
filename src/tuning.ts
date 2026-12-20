@@ -25,10 +25,20 @@ export const tuning = {
     jumpHeight: 1.0,
     stepUp: 0.4,
     slopeLimitDeg: 50,
+    /** Horizontal acceleration toward the target walk velocity. Deliberate, not twitchy. */
+    acceleration: 20,
+    /** Feet stick to ground this far below (stairs down, slope changes). */
+    snapDistance: 0.3,
+    /** How far past the capsule edge the step-up looks for a step top. */
+    stepProbeMargin: 0.1,
+    /** Grace time after leaving an edge before falling begins. */
+    coyoteTime: 0.12,
   },
 
   falling: {
     terminalSpeed: 70,
+    /** Horizontal air control acceleration. */
+    airControl: 4,
   },
 
   glide: {
@@ -43,17 +53,51 @@ export const tuning = {
     bankLimitDeg: 60,
     /** D2: unfurling above maxSpeed bleeds down to it over this long. */
     overspeedBleedTime: 1.0,
+    /** Drag fades out over the first degrees of climb, joining the descent and climb models. */
+    dragFadeDeg: 6,
+    /** Hard floor on airspeed so the model never divides by zero. */
+    minimumAirspeed: 4,
+    maxDivePitchDeg: -70,
+    maxClimbPitchDeg: 45,
+    pitchRateDeg: 90,
+    bankRateDeg: 120,
+    /** Radians of heading per radian of mouse look. */
+    mouseYawGain: 1,
+    /** Radians of held pitch per radian of mouse look. */
+    mousePitchGain: 1,
+    /** Bank (radians) per radian/second of mouse yaw rate. */
+    autoRollGain: 0.35,
+    /** Below minSpeed the nose drops at least this far below trim... */
+    noseDropMinDeg: 18,
+    /** ...plus this many degrees per m/s of deficit... */
+    noseDropPerSpeedDeg: 2,
+    /** ...up to this much. */
+    noseDropMaxDeg: 35,
+    /** The nose stays down until speed is this far above minSpeed (no hovering at the edge). */
+    stallRecoveryMargin: 4,
+    /** A wall impact that leaves less airspeed than this drops into a fall. */
+    furlBelowSpeed: 6,
   },
 
   landing: {
     /** D1: measured along the ground normal. Below this, furl and walk on. */
     softLandingSpeed: 12,
     skidRollDuration: 1.5,
+    skidDeceleration: 10,
   },
 
   updraft: {
     /** Upward velocity of vent / exhaust columns. */
     speed: [8, 14] as Range,
+    /** Outer fraction of the radius over which lift fades to zero. */
+    edgeFalloff: 0.35,
+    /** Top fraction of the column over which lift fades to zero. */
+    topFade: 0.3,
+    /** Drifting motes per column (visual). */
+    motesPerColumn: 220,
+    moteSize: 2.2,
+    /** Motes rise at this fraction of the air speed. */
+    moteRise: 0.6,
   },
 
   grapple: {
@@ -69,12 +113,25 @@ export const tuning = {
     cooldown: 1.5,
     /** D3: whales get their own, longer limit. */
     whaleMaxAttachTime: 45,
+    /** Line of sight may be blocked this close to the target (its own surface). */
+    lineOfSightSlack: 6,
+    /** The rope reels in to this trailing length... */
+    trailLength: 30,
+    /** ...at this speed. */
+    reelSpeed: 8,
+    /** Pull per meter of over-length, per second. */
+    ropeStiffness: 2,
+    towSteerAcceleration: 6,
+    /** Candidate shimmer pulses per second. */
+    shimmerRate: 3,
   },
 
   catch: {
     fadeDuration: 1.2,
     /** Stable contact time before ground counts as "last safe ground". */
     safeGroundContactTime: 2,
+    /** Ground positions are sampled this often for the last-safe trail. */
+    safeTrailInterval: 0.25,
     /** Hold R / Y this long to trigger the catch by hand. */
     recoverHoldTime: 3,
   },
@@ -94,6 +151,20 @@ export const tuning = {
     /** ...within this horizontal distance. */
     vistaEdgeRadius: 6,
     pitchLimit: 1.5,
+    pivotHeight: 1.5,
+    chaseHeight: 3.5,
+    /** Higher = tighter. Chase lag in flight, orbit follow on foot. */
+    chaseResponse: 4,
+    orbitResponse: 25,
+    lookAhead: 12,
+    collisionMargin: 0.3,
+    minDistance: 0.6,
+    /** Extra orbit distance at terminal fall speed. */
+    fallExtraDistance: 3,
+    fovResponse: 3,
+    vistaDriftSpeed: 2,
+    vistaReturnSpeed: 30,
+    edgeCheckInterval: 0.5,
   },
 
   // ───────────────────────── World and scale (§5, §6, §13) ─────────────────────────
@@ -134,6 +205,39 @@ export const tuning = {
   /** D9. */
   trains: {
     speed: [25, 45] as Range,
+  },
+
+  train: {
+    carLength: 22,
+    carGap: 2,
+    carHeight: 5,
+    carWidth: 5,
+  },
+
+  capsule: {
+    radius: 0.35,
+  },
+
+  /** Test chamber construction (M1). */
+  chamber: {
+    bandHeight: 3,
+    beamSegmentLength: 40,
+    beamWidth: 3,
+    beamHeight: 2,
+    pylonSize: 4,
+  },
+
+  avatar: {
+    /** Emissive share of the wanderer's own colors, so they stay readable in the dark. */
+    selfGlow: 0.35,
+    scarfSegments: 9,
+    scarfSegmentLength: 0.13,
+    scarfWidth: 0.09,
+    shadowMaxHeight: 40,
+    walkCycleRate: 2.2,
+    gustParticles: 90,
+    gustDuration: 1.2,
+    gustSpeed: 9,
   },
 
   // ───────────────────────── Activation and wake (§7) ─────────────────────────
@@ -183,6 +287,7 @@ export const tuning = {
     flutterDuration: 1.5,
     flutterLiftMultiplier: 0.5,
     loseInterestAfter: 20,
+    knockbackSpeed: 6,
   },
 
   // ───────────────────────── Human thread (§10) ─────────────────────────
@@ -297,13 +402,6 @@ export const tuning = {
     speed: 40,
     fastMultiplier: 12,
     response: 6,
-  },
-
-  /** M0 reference field. Replaced by the M1 test chamber. */
-  testScene: {
-    halfExtent: 10000,
-    pillarSpacing: 300,
-    stripChance: 0.3,
   },
 };
 

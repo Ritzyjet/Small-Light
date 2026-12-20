@@ -124,6 +124,15 @@ describe('FloatingOrigin', () => {
   });
 });
 
+describe('FloatingOrigin guards', () => {
+  it('ignores a non-finite focus', () => {
+    const origin = new FloatingOrigin(new Scene(), 3000);
+    expect(origin.update(new Vector3(NaN, 0, 0))).toBe(false);
+    expect(origin.update(new Vector3(Infinity, 0, 0))).toBe(false);
+    expect(origin.offset.toArray()).toEqual([0, 0, 0]);
+  });
+});
+
 describe('deadzone', () => {
   it('zeros small input and reaches 1 at full deflection', () => {
     expect(deadzone(0.1, 0.05, 0.15)).toEqual([0, 0]);

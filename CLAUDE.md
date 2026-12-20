@@ -4,7 +4,7 @@ Third-person exploration game for desktop web (Vite + TypeScript + Three.js). A 
 
 - Spec: `Small Light — Game Design Document.md` (the GDD). Read the relevant section before building a feature.
 - Rulings where the GDD is silent or contradicts itself: `DECISIONS.md`. Add a row for every new choice.
-- Every number goes in `src/tuning.ts`. No magic numbers in code.
+- Every number used by code goes in `src/tuning.ts`. No magic numbers in code. District layout is data in `src/data/districts/` (D31).
 
 ## Pillars (all MUST)
 
@@ -39,5 +39,5 @@ Third-person exploration game for desktop web (Vite + TypeScript + Three.js). A 
 ## Commands
 
 - `npm run dev`: dev server (add `?debug` for the debug panel)
-- `npm test`: Vitest
+- `npm test`: Vitest (movement acceptance tests run headless on the real chamber collision)
 - `npm run typecheck`

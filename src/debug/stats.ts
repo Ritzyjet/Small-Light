@@ -20,7 +20,7 @@ export class StatsOverlay {
     document.body.appendChild(this.el);
   }
 
-  update(dt: number, renderer: WebGLRenderer, info: { local: Vector3; offset: Vector3; rebases: number; speed: number }): void {
+  update(dt: number, renderer: WebGLRenderer, info: { local: Vector3; offset: Vector3; rebases: number; speed: number; extra?: string[] }): void {
     const ms = dt * 1000;
     this.frames++;
     this.sumMs += ms;
@@ -47,6 +47,7 @@ export class StatsOverlay {
       `abs    ${fmt(abs)}`,
       `origin ${fmt(info.offset)}  rebases ${info.rebases}`,
       `speed  ${info.speed.toFixed(1)} m/s`,
+      ...(info.extra ?? []),
     ].join('\n');
   }
 

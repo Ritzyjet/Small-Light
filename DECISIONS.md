@@ -27,6 +27,23 @@ Choices made where the design document (`Small Light — Game Design Document.md
 | D19 | Dark Hull length | Shorter in distance than 10–15 min at 3 m/s implies; paced with pauses, chalk and small set pieces. | 2.7 km of corridor fights the "compression" intent. |
 | D20 | Small unstated rules | Fixed physics step 120 Hz with substeps (no tunnelling at 60 m/s). Without WebGL 2, show one plain message. Saves are versioned. Pause-menu "Restart" clears the save for the current seed after a confirm. "Near an edge" for vista drift = a ground drop of 20 m or more within 6 m. Reduce motion also shortens the final pull-back to a slow fade. | Unspecified. |
 
+## Movement rulings (M1)
+
+| # | Topic | Decision | Why |
+| --- | --- | --- | --- |
+| D21 | Grapple cone | The 12° cone is a half-angle around the camera's forward direction, and the target needs a clear line of sight. | "A cone of 12°" could mean either; the half-angle is more forgiving with no reticle. |
+| D22 | Who updrafts lift | Updrafts lift the glider only. Falling (sail stowed) and towed movement ignore them. | Teaches "open the sail to ride the column". |
+| D23 | Train collision | Train cars and the rail beam don't collide; the player passes through them. Pylons do collide. | Riding on moving platforms is M4 work; tow is what M1 needs. |
+| D24 | Glide model | Trim is the angle where drag balances gravity at cruise speed, so trim holds 18 m/s and sinks 1.2 m/s exactly. The 70% pull-up efficiency applies while climbing. Pitch limits: dive −70°, climb +45°. Mouse X turns directly with auto-roll; mouse Y sets a held pitch offset; A/D bank for a coordinated turn. | GDD gives the targets, not the model. |
+| D25 | No-stall details | Below 14 m/s the nose drops at least 18° below trim and stays down until speed is above 18 m/s. The test requires speed to recover within 3 s, even with full pull-up held. | A gentle drop alone let speed hover just under 14 m/s for seconds. |
+| D26 | Tow details | The rope reels in to a 30 m trailing length; the sail carries the player's weight while towed; A/D swing sideways, W/S drop and rise. Hitting the 20 s limit counts as a release (bonus applies); a snapped rope gives no bonus. | GDD gives velocity matching and the release bonus only. |
+| D27 | Last safe ground | The safe point is where the player stood 2 s back along an unbroken stretch of ground contact, not the current spot. It is saved when it moves more than 1 m (at most every 2 s); Continue resumes there. | Using the current spot put the player right back at the edge they walked off. |
+| D28 | Stumbled | A timed overlay on the current state (controls ignored for 1.5 s, with knockback, speed loss and flutter) rather than a separate physics state. Triggered from the debug panel until creatures exist (M5). | Keeps one physics model per state; GDD lists it as a state for gameplay purposes. |
+| D29 | Cameras | Chase camera: 9 m behind the velocity, 3.5 m up, no roll. While falling the orbit camera stays under mouse control and backs off up to 3 m at terminal speed. | GDD gives distances only; roll was left out for comfort. |
+| D30 | Wanderer readability | The wanderer's colors carry a 35% warm emissive term instead of an extra light. | From behind in flight the figure was a black shape; GDD 9 allows few real lights. |
+| D31 | Where layout numbers live | District layout (positions, sizes, updraft strengths) lives in district data files; `tuning.ts` holds every number used by code. | GDD 13: districts are data. |
+| D32 | Bad positions | The floating origin ignores a non-finite focus, and a non-finite player position triggers the soft catch at once. | A NaN once poisoned the origin offset in testing. |
+
 ## Technical decisions
 
 | # | Topic | Decision | Why |
@@ -39,4 +56,6 @@ Choices made where the design document (`Small Light — Game Design Document.md
 | T6 | District data | Typed TypeScript objects (no logic) under `src/data/`, built through `defineDistrict()`. | "Add data, not code" with compile-time checks. |
 | T7 | Debug UI | `lil-gui`, loaded only with `?debug` (dynamic import). | Small; kept out of the shipping path. |
 | T8 | Quality presets | low: pixel ratio ≤ 0.75, quarter-res bloom; medium: ≤ 1.0; high: ≤ 1.5 with 4× MSAA. Auto-detect is conservative. | Target is integrated GPU at 1080p; Retina displays would otherwise render 4× the pixels. |
-| T9 | M0 controller | A debug fly camera (WASD, Space up, C down, Shift fast) stands in until the player exists in M1. | M0 has no player. |
+| T9 | Free camera | A debug fly camera (WASD, Space up, C down, Shift fast), toggled with F under `?debug`. | Inspection without the player. |
+| T10 | M0 reference field | Removed in M1; the test chamber replaces it. | One scene to maintain. |
+| T11 | Collision | Capsule (radius 0.35, height 1.7) against one merged BVH of closed boxes; movement is sub-stepped so no step exceeds half the radius; a capsule found behind a face is pushed out along the face normal. Ground snap uses a ring of five rays under the foot. | No tunnelling at 70 m/s; reliable step edges. |
