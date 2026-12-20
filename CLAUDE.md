@@ -1,0 +1,43 @@
+# Small Light
+
+Third-person exploration game for desktop web (Vite + TypeScript + Three.js). A small wanderer with a wooden glider wakes a vast dormant machine while following a lost child's chalk trail.
+
+- Spec: `Small Light — Game Design Document.md` (the GDD). Read the relevant section before building a feature.
+- Rulings where the GDD is silent or contradicts itself: `DECISIONS.md`. Add a row for every new choice.
+- Every number goes in `src/tuning.ts`. No magic numbers in code.
+
+## Pillars (all MUST)
+
+1. **Awe through scale.** The player should always feel small. When fun and scale conflict, choose scale.
+2. **Wake it up.** The core action is turning things on; every activation visibly changes the space.
+3. **Show, don't tell.** Hint at everything, explain nothing. If it needs explaining, redesign it.
+4. **Movement is joy.** Diving, gliding and borrowing momentum must feel great on their own.
+5. **A small human thread.** One tender story (finding a lost child) runs through the enormity.
+
+## Hard rules
+
+- **No text.** No dialogue, readable writing, lore or UI sounds. Only the title card and pause menu have text; the first-use input glyph may show its key caption (D5).
+- **No HUD.** Guidance is chalk marks, left objects and lit paths only.
+- **No death.** Threats cost altitude, momentum or time. Falling out triggers the soft catch.
+- Never build: combat, inventory, crafting, collectibles, achievements, map screens, difficulty settings, "level complete".
+- All geometry is procedural with seeded randomness (`?seed=`). No imported art.
+
+## Milestones (GDD §14)
+
+| | Scope |
+| --- | --- |
+| M0 | Scaffolding: renderer, loop, input, floating origin, debug panel, tuning file |
+| M1 | Movement toy: walk, fall, glide, grapple, soft catch, camera in a test chamber |
+| M2 | Wake: nodes, color-wave shader, echoes, persistence |
+| M3 | Dark Hull and Dormant Hall: early chalk, small door, first reveal |
+| M4 | Foundry: bomber lines, platforms, updrafts, train tow |
+| M5 | Life: whales, sponges, hunters |
+| M6 | v1 slice polish: audio, trail maturity, performance |
+| M7–M9 | Orchard Drums, Prism Rotor, Heart and ending |
+| M10 | Final polish, accessibility, performance |
+
+## Commands
+
+- `npm run dev`: dev server (add `?debug` for the debug panel)
+- `npm test`: Vitest
+- `npm run typecheck`
