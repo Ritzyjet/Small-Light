@@ -27,9 +27,11 @@ import type { FloatingOrigin } from '../core/floatingOrigin';
 import type { Rng } from '../core/rng';
 import { tuning } from '../tuning';
 import type { SolidMaterial } from './district';
-import { renderGeometries, solidGeometry } from './districtGeometry';
+import { boundRadius, renderGeometries, solidGeometry, tagWakeGroup } from './districtGeometry';
 import type { DistrictPhysics } from './districtPhysics';
 import { applyRim } from '../render/lighting';
+import { applyWake } from '../wake/wakeMaterial';
+import type { WakeField } from '../wake/wakeField';
 
 /**
  * Renders a district: merged solids per material, glowing bands, rail beam, vents, updraft motes,
@@ -41,22 +43,31 @@ export interface DistrictVisuals {
   update(dt: number, time: number, highlight: string | null): void;
 }
 
-export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, origin: FloatingOrigin, rng: Rng): DistrictVisuals {
+export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, origin: FloatingOrigin, rng: Rng, wake: WakeField): DistrictVisuals {
   const def = physics.def;
   const pal = def.palette;
   const zero = origin.toLocal(new Vector3());
+  const awake = pal.awake;
+  /** Wake group of a box: the node whose wave covers it whole (D60). */
+  const groupOf = (b: { center: [number, number, number]; size: [number, number, number] }) => wake.groupForProp(new Vector3(...b.center), boundRadius(b));
+  /** Wake look for a lit surface: dormant palette color, awake palette color (GDD 7, 9). */
+  const look = (dormant: number, woke: number) => ({ dormant: new Color(dormant), awake: new Color(woke) });
 
   // Solids, merged per material, with the fresnel rim so big forms read (lights: WorldLighting).
+  // The material color is white: the wake patch tints it dormant or awake.
   const materials: Record<SolidMaterial, MeshStandardMaterial> = {
-    rock: applyRim(new MeshStandardMaterial({ color: pal.rock, roughness: 0.95, metalness: 0.05 })),
-    metal: applyRim(new MeshStandardMaterial({ color: pal.metal, roughness: 0.7, metalness: 0.35 })),
-    dark: applyRim(new MeshStandardMaterial({ color: pal.dark, roughness: 0.9, metalness: 0.2 })),
+    rock: applyWake(applyRim(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0.05 })), look(pal.rock, awake.rock)),
+    metal: applyWake(applyRim(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, metalness: 0.35 })), look(pal.metal, awake.metal)),
+    dark: applyWake(applyRim(new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.2 })), look(pal.dark, awake.dark)),
     // Flight rings glow faintly so a line reads from far away.
-    beacon: applyRim(
-      new MeshStandardMaterial({ color: pal.beacon, emissive: pal.beacon, emissiveIntensity: tuning.chamber.beaconGlow, roughness: 0.6, metalness: 0.3 }),
+    beacon: applyWake(
+      applyRim(
+        new MeshStandardMaterial({ color: 0xffffff, emissive: pal.beacon, emissiveIntensity: tuning.chamber.beaconGlow, roughness: 0.6, metalness: 0.3 }),
+      ),
+      look(pal.beacon, awake.beacon),
     ),
   };
-  for (const [material, geometry] of renderGeometries(physics.expanded.solids)) {
+  for (const [material, geometry] of renderGeometries(physics.expanded.solids, groupOf)) {
     const mesh = new Mesh(geometry, materials[material]);
     mesh.position.copy(zero);
     mesh.name = `${def.id}:${material}`;
@@ -74,19 +85,25 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
   // Glowing bands on ribs: HDR color above 1 feeds the bloom. Edge strips get a dimmer copy:
   // they are seen up close, where full bloom would swamp the view.
   const glow = new Color(...pal.glow);
+  const awakeGlow = new Color(...awake.glow);
+  const none = new Color(0, 0, 0);
+  const glowLook = (dormant: Color, woke: Color) => applyWake(new MeshBasicMaterial({ color: 0xffffff }), { dormant, awake: woke, awakeEmissive: none });
   if (def.glowEdges.length > 0) {
-    const edgeGeometry = mergeGeometries(def.glowEdges.map((b) => solidGeometry(b)), false);
+    const edgeGeometry = mergeGeometries(def.glowEdges.map((b) => tagWakeGroup(solidGeometry(b), groupOf(b))), false);
     if (edgeGeometry) {
-      const edges = new Mesh(edgeGeometry, new MeshBasicMaterial({ color: glow.clone().multiplyScalar(tuning.chamber.edgeGlow) }));
+      const edges = new Mesh(
+        edgeGeometry,
+        glowLook(glow.clone().multiplyScalar(tuning.chamber.edgeGlow), awakeGlow.clone().multiplyScalar(tuning.wake.awakeEdgeGlow)),
+      );
       edges.position.copy(zero);
       scene.add(edges);
     }
   }
   const glowing = physics.expanded.bands;
   if (glowing.length > 0) {
-    const bandGeometry = mergeGeometries(glowing.map((b) => solidGeometry(b)), false);
+    const bandGeometry = mergeGeometries(glowing.map((b) => tagWakeGroup(solidGeometry(b), groupOf(b))), false);
     if (bandGeometry) {
-      const bands = new Mesh(bandGeometry, new MeshBasicMaterial({ color: glow }));
+      const bands = new Mesh(bandGeometry, glowLook(glow, awakeGlow));
       bands.position.copy(zero);
       scene.add(bands);
     }
@@ -106,7 +123,7 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
     grateParts.push(grate);
   }
   if (ventParts.length) {
-    const rings = new Mesh(mergeGeometries(ventParts), new MeshBasicMaterial({ color: heat }));
+    const rings = new Mesh(mergeGeometries(ventParts), glowLook(heat, heat.clone().multiplyScalar(tuning.wake.awakeVentBoost)));
     rings.position.copy(zero);
     const grates = new Mesh(mergeGeometries(grateParts), new MeshStandardMaterial({ color: 0x2a1a12, emissive: new Color(0.35, 0.12, 0.04), roughness: 1 }));
     grates.position.copy(zero);
@@ -116,15 +133,18 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
   const motes = buildUpdraftMotes(physics, origin, rng.fork('motes'), heat);
   scene.add(motes.points);
 
-  const train = buildTrainVisual(physics);
+  const train = buildTrainVisual(physics, awake.machine);
   scene.add(train.mesh);
-  const movers = buildMoverVisual(physics, origin);
+  const movers = buildMoverVisual(physics, origin, awake.machine);
   if (movers) scene.add(movers.mesh, movers.cables);
 
   // Far landmarks: impostor shells, pre-hazed, unaffected by scene fog so they read from far away.
   const landmarks: Array<{ mesh: Mesh; spin: number }> = [];
   for (const l of def.landmarks) {
-    const mesh = new Mesh(new TorusGeometry(l.radius, l.tube, 12, 160), new MeshBasicMaterial({ color: new Color(...l.color), fog: false }));
+    const mesh = new Mesh(
+      new TorusGeometry(l.radius, l.tube, 12, 160),
+      applyWake(new MeshBasicMaterial({ color: 0xffffff, fog: false }), { dormant: new Color(...l.color), awake: new Color(...awake.landmark), awakeEmissive: none }),
+    );
     mesh.position.copy(origin.toLocal(new Vector3(...l.center)));
     mesh.rotation.x = MathUtils.degToRad(l.tiltDeg);
     scene.add(mesh);
@@ -217,12 +237,14 @@ function softDot(): CanvasTexture {
 }
 
 /** One instanced mesh for every car of every train; the grapple candidate shimmers. */
-function buildTrainVisual(physics: DistrictPhysics) {
+function buildTrainVisual(physics: DistrictPhysics, awakeMachine: number) {
   const t = tuning.train;
   const cars = physics.trains.flatMap((train) => train.cars);
   const geometry = new BoxGeometry(t.carWidth, t.carHeight, t.carLength);
   // A warm self-glow (lit windows, in spirit) so the train reads from anywhere in the chamber.
   const material = applyRim(new MeshStandardMaterial({ color: 0xffffff, emissive: tuning.train.emissive, roughness: 0.6, metalness: 0.4 }));
+  const base = new Color(0x56607a);
+  applyWake(material, machineLook(base, awakeMachine));
   const mesh = new InstancedMesh(geometry, material, Math.max(1, cars.length));
   mesh.frustumCulled = false;
   mesh.userData.noRebase = true;
@@ -234,7 +256,6 @@ function buildTrainVisual(physics: DistrictPhysics) {
   const up = new Vector3(0, 1, 0);
   const side = new Vector3();
   const basis = new Matrix4();
-  const base = new Color(0x56607a);
   const lit = new Color(1.6, 1.25, 0.8);
   const c = new Color();
 
@@ -259,11 +280,24 @@ function buildTrainVisual(physics: DistrictPhysics) {
 }
 
 /** Pendulum weights and circling barges (D49): one instanced mesh, plus the pendulum cables. */
-function buildMoverVisual(physics: DistrictPhysics, origin: FloatingOrigin) {
+/**
+ * Trains and movers carry their color per instance, so the wake look is a multiplier: white while
+ * dormant, and the awake machine color over the instance's base color once awake.
+ */
+function machineLook(base: Color, awakeMachine: number) {
+  const target = new Color(awakeMachine);
+  const ratio = new Color(target.r / Math.max(1e-3, base.r), target.g / Math.max(1e-3, base.g), target.b / Math.max(1e-3, base.b));
+  return { dormant: new Color(1, 1, 1), awake: ratio, awakeEmissive: target.clone().multiplyScalar(tuning.wake.awakeEmissive) };
+}
+
+function buildMoverVisual(physics: DistrictPhysics, origin: FloatingOrigin, awakeMachine: number) {
   const movers = physics.movers;
   if (movers.length === 0) return null;
   const mv = tuning.movers;
-  const material = applyRim(new MeshStandardMaterial({ color: 0xffffff, emissive: mv.emissive, roughness: 0.7, metalness: 0.45 }));
+  const material = applyWake(
+    applyRim(new MeshStandardMaterial({ color: 0xffffff, emissive: mv.emissive, roughness: 0.7, metalness: 0.45 })),
+    machineLook(new Color(mv.baseColor), awakeMachine),
+  );
   const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), material, movers.length);
   mesh.frustumCulled = false;
   mesh.userData.noRebase = true;

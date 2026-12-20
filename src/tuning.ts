@@ -412,6 +412,8 @@ export const tuning = {
     placementAttempts: 12,
     /** Emissive strength of ring (beacon) surfaces. */
     beaconGlow: 0.9,
+    /** D58: generated obstacles keep this far (m, horizontal) from every node. */
+    nodeClearance: 45,
     /** Brightness of edge strips (cliff lip, chasm sides) relative to rib bands. */
     edgeGlow: 0.3,
   },
@@ -454,6 +456,12 @@ export const tuning = {
     waveSpeed: 80,
     /** D13: echo delay = distance / echoSpeed. */
     echoSpeed: 300,
+    /** D58: Interact works within this horizontal distance of a node's pedestal center... */
+    interactRadius: 2.6,
+    /** ...and this far above or below its ground point. */
+    interactHeight: 2.5,
+    /** Letting go early drains the hold this many times faster than it fills. */
+    chargeDrainRate: 2,
   },
 
   wake: {
@@ -463,6 +471,42 @@ export const tuning = {
     maxFlashesPerSecond: 3,
     /** Budget for all wake volumes, milliseconds per frame. */
     budgetMs: 1,
+    /** D59: width of the wave's soft front (m): color ramps in over this distance, never a hard line. */
+    frontWidth: 45,
+    /**
+     * Brightness of the warm glow riding the front (HDR multiplier on edgeColor; feeds bloom). It
+     * fades in over the wave's first two front widths, so it never fills the view at the node.
+     */
+    edgeStrength: 0.3,
+    edgeColor: [1.6, 1.25, 0.85] as [number, number, number],
+    /** After a wave reaches its radius, its front glow fades out over this long (s). */
+    edgeFadeTime: 1.5,
+    /** Awake surfaces add this share of their awake color as self-glow (GDD 7: emissive color). */
+    awakeEmissive: 0.18,
+    /** Edge strips (cliff lip, chasm sides) once awake, relative to the awake band glow. */
+    awakeEdgeGlow: 0.45,
+    /** Vents once awake, relative to their dormant heat color. */
+    awakeVentBoost: 1.6,
+    /** Echo lamps while dormant: a faint shape, so the distant prop can be seen before it answers. */
+    lampDormant: [0.05, 0.055, 0.07] as [number, number, number],
+    /** D60: slots for per-prop awake flags (nodes plus echoes) in the shader. */
+    maxGroups: 32,
+    /** Node pedestal and core sizes (m). */
+    pedestalSize: [1.4, 1.1, 1.4] as [number, number, number],
+    coreSize: 0.45,
+    coreHeight: 1.9,
+    /** A dormant core pulses faintly (Hz, brightness range) so it can be found in the dark. */
+    corePulseHz: 0.35,
+    coreDormantGlow: [0.06, 0.18] as Range,
+    /** Core brightness at full hold, and once awake. */
+    coreChargedGlow: 1.3,
+    coreAwakeGlow: 0.7,
+    /** Core spin (rad/s) dormant and awake. */
+    coreSpinDormant: 0.3,
+    coreSpinAwake: 1.2,
+    /** D5: the first-use key glyph floats this high above the node and is this big (m). */
+    glyphHeight: 3.1,
+    glyphSize: 0.7,
   },
 
   // ───────────────────────── Creatures (§8) ─────────────────────────
@@ -520,6 +564,25 @@ export const tuning = {
     roomToneDb: -40,
     /** No more than one swell per this many seconds, never overlapping. */
     minSwellInterval: 180,
+    /** M2 wake sounds (GDD 11): the node hums up while held, a swell rides the first wave. */
+    wake: {
+      humFreq: [70, 140] as Range,
+      humGain: 0.12,
+      wakeThumpFreq: 55,
+      wakeThumpGain: 0.35,
+      wakeThumpDuration: 2.5,
+      /** Swell: a slow pad chord (Hz), its loudness, attack and release (s). */
+      swellChord: [110, 164.8, 220, 277.2],
+      swellGain: 0.09,
+      swellAttack: 3,
+      swellRelease: 9,
+      /** A distant echo: a soft low chime, quieter the farther it is. */
+      echoFreq: 196,
+      echoGain: 0.08,
+      echoDuration: 3.5,
+      /** Echoes farther than this are not heard. */
+      echoHearing: 8000,
+    },
     /** Procedural wind (playtest note 2): filtered noise that follows airspeed. */
     wind: {
       /** Loudness (linear gain) at rest and at max glide speed. */

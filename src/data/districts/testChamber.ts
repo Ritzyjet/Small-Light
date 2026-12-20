@@ -51,6 +51,17 @@ export const testChamber = defineDistrict({
     beacon: 0x6fb8d8,
     glow: [0.25, 1.6, 2.0],
     heat: [2.2, 1.2, 0.45],
+    // M2: what the wake wave restores (GDD 9: strong color fields). The colors above stay the dormant look.
+    awake: {
+      rock: 0x9a5236,
+      metal: 0x2f8a8e,
+      dark: 0x4a2f7a,
+      beacon: 0xa8f0ff,
+      glow: [2.6, 1.5, 0.45],
+      lamp: [3.4, 2.3, 1.1],
+      machine: 0xe08a3c,
+      landmark: [1.1, 0.6, 0.32],
+    },
   },
   spawn: { position: [0, CLIFF_TOP, 200], yawDeg: 0 },
   catchAltitude: -150,
@@ -268,6 +279,47 @@ export const testChamber = defineDistrict({
     { kind: 'ring', center: [0, 2900, -15000], radius: 1600, tube: 60, tiltDeg: 12, spinRate: 0.6, color: [0.32, 0.36, 0.48] },
   ],
 
+  // M2 (GDD 7): three beacon nodes at different distances from the spawn, each with three echoes
+  // in distant props. Wall lamps sit between ribs (every 220 m) so they can be seen.
+  nodes: [
+    {
+      // Near: on the cliff top, about 135 m from the spawn.
+      id: 'node-cliff',
+      kind: 'beacon',
+      position: [-70, CLIFF_TOP, 90],
+      wakeRadius: 450,
+      echoes: [
+        { position: [-1498, 900, -810], size: [4, 36, 16], radius: 160 },
+        { position: [1498, 650, -1250], size: [4, 36, 16], radius: 160 },
+        { position: [-600, 726, -1100], size: [16, 12, 16], radius: 220 },
+      ],
+    },
+    {
+      // Middle: on the spire's first balcony, about 2.6 km out and 150 m up.
+      id: 'node-spire',
+      kind: 'beacon',
+      position: [SPIRE.x, BALCONY_STEP, SPIRE.z - SPIRE.half - 16],
+      wakeRadius: 700,
+      echoes: [
+        { position: [SPIRE.x, SPIRE.height + 12, SPIRE.z], size: [20, 24, 20], radius: 260 },
+        { position: [-1498, 1200, -2570], size: [4, 36, 16], radius: 180 },
+        { position: [1498, 1000, -2350], size: [4, 36, 16], radius: 180 },
+      ],
+    },
+    {
+      // Far: on the far floor beyond the chasm, about 5.2 km out. One echo reaches the far ring.
+      id: 'node-far',
+      kind: 'beacon',
+      position: [30, 0, -5040],
+      wakeRadius: 1000,
+      echoes: [
+        { position: [30, 1300, -6498], size: [36, 50, 4], radius: 320 },
+        { position: [1498, 500, -5670], size: [4, 36, 16], radius: 180 },
+        { position: [0, 2900, -15000], size: [80, 80, 80], radius: 1800 },
+      ],
+    },
+  ],
+
   teleports: [
     { label: 'Cliff top (spawn)', position: [0, CLIFF_TOP, 200], yawDeg: 0 },
     { label: 'Cliff edge', position: [0, CLIFF_TOP, -90], yawDeg: 0 },
@@ -283,5 +335,9 @@ export const testChamber = defineDistrict({
     { label: 'Beside the chasm pendulum', position: [-300, 750, -3250], yawDeg: -90, glide: true },
     { label: 'Under the barges', position: [560, 400, -2150], yawDeg: 180, glide: true },
     { label: 'Along the girder', position: [-1200, 690, -1084], yawDeg: -90, glide: true },
+    // M2 nodes: stand beside each one.
+    { label: 'Node: cliff (near)', position: [-70, CLIFF_TOP, 92], yawDeg: 0 },
+    { label: 'Node: spire balcony (middle)', position: [SPIRE.x, BALCONY_STEP, SPIRE.z - SPIRE.half - 18], yawDeg: 180 },
+    { label: 'Node: far floor (far)', position: [30, 0, -5038], yawDeg: 0 },
   ],
 });

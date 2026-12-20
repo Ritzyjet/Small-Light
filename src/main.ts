@@ -27,6 +27,10 @@ import { showFatal, showTitle } from './ui/title';
 import { PauseMenu } from './ui/pauseMenu';
 import { buildDistrictPhysics } from './world/districtPhysics';
 import { buildDistrictVisuals } from './world/districtVisuals';
+import { NodeInteraction, WakeField } from './wake/wakeField';
+import { fillTestVolumes, updateWakeUniforms } from './wake/wakeMaterial';
+import { NodeVisuals } from './wake/nodeVisuals';
+import { WakeSounds } from './audio/wakeSounds';
 
 const ACTIONS: Action[] = ['jump', 'grapple', 'stride', 'recover', 'interact'];
 
@@ -62,12 +66,19 @@ async function main(): Promise<void> {
   const origin = new FloatingOrigin(scene, tuning.origin.rebaseDistance, tuning.origin.snap);
   const physics = buildDistrictPhysics(district, origin, rng.fork(`district:${district.id}`));
   scene.add(physics.colliderAnchor);
-  const visuals = buildDistrictVisuals(scene, physics, origin, rng.fork(`visuals:${district.id}`));
+
+  // The wake (GDD 7): saved nodes start awake with no wave.
+  const save = loadSave(seed);
+  const wake = new WakeField(district);
+  let simTime = 0;
+  wake.restore(save?.activatedNodes ?? [], simTime);
+  const interaction = new NodeInteraction(wake);
+  const visuals = buildDistrictVisuals(scene, physics, origin, rng.fork(`visuals:${district.id}`), wake);
+  const nodeVisuals = new NodeVisuals(scene, wake, origin, district.palette);
   const post = new PostChain(renderer, scene, rig.camera, quality);
   const input = new Input(renderer.domElement);
 
   // Player, restored to the last safe ground if there is a save.
-  const save = loadSave(seed);
   const spawnYaw = MathUtils.degToRad(district.spawn.yawDeg);
   const start = save?.lastSafe ? new Vector3(...save.lastSafe) : new Vector3(...district.spawn.position);
   const player = new Player(
@@ -91,6 +102,13 @@ async function main(): Promise<void> {
   const gust = new Gust(scene, rng.fork('gust'));
   const fade = new ScreenFade();
   player.onCatchTeleport = (p) => gust.trigger(p);
+
+  /** Saves woken nodes and the last safe ground (GDD 7). */
+  const writeNow = () =>
+    writeSave({ version: 1, seed, activatedNodes: [...wake.activated], lastSafe: player.lastSafe.toArray() as [number, number, number] });
+  /** Debug: fill every wake volume slot, to measure the shader's cost (M2 acceptance). */
+  const wakeDebug = { testVolumes: false };
+  const cameraAbs = new Vector3();
 
   // Debug free camera (F with ?debug).
   const fly = new FlyCam(rig, input, player.position.clone().add(new Vector3(0, 3, 6)));
@@ -180,11 +198,28 @@ async function main(): Promise<void> {
       rebuildPost: () => post.rebuild(),
       setQuality,
       saveSettings: () => writeSettings({ ...settings, reduceMotion: playerCamera.reduceMotion }),
+      wake: {
+        nodes: wake.nodes.map((n) => n.id),
+        activate: (id) => {
+          if (wake.activate(id, simTime)) writeNow();
+        },
+        setLevel: (fraction) => {
+          // D12: wake the first share of nodes at once, no wave.
+          const count = Math.round(fraction * wake.nodes.length);
+          wake.reset();
+          wake.restore(wake.nodes.slice(0, count).map((n) => n.id), simTime);
+          writeNow();
+        },
+        level: () => wake.districtWake,
+        testVolumes: wakeDebug,
+      },
     });
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyF' && !e.repeat) setFreeCamera(!freeCamera);
     });
-    Object.assign(window, { __sl: { scene, renderer, rig, origin, player, physics, playerCamera, input, stats, tuning, view, fly, setFreeCamera } });
+    Object.assign(window, {
+      __sl: { scene, renderer, rig, origin, player, physics, playerCamera, input, stats, tuning, view, fly, setFreeCamera, wake, interaction, wakeDebug, simTime: () => simTime, writeNow },
+    });
   }
 
   const streaks = new SpeedStreaks(scene, new Rng(seed).fork('streaks'));
@@ -193,6 +228,11 @@ async function main(): Promise<void> {
   const aimNormal = new Vector3();
   let wind: Wind | null = null;
   let rope: RopeSounds | null = null;
+  let wakeSounds: WakeSounds | null = null;
+  wake.events = {
+    onActivate: () => wakeSounds?.wake(),
+    onEcho: (v) => wakeSounds?.echo(v.center.distanceTo(cameraAbs)),
+  };
   const heard = { shots: 0, ties: 0, releases: 0 };
 
   // Pause (GDD 12): Esc (leaving pointer lock) or Start opens the menu; the world stops while it is open.
@@ -263,6 +303,7 @@ async function main(): Promise<void> {
     },
     fixedUpdate(dt) {
       if (paused) return;
+      simTime += dt;
       physics.fixedUpdate(dt);
       origin.rebaseDistance = tuning.origin.rebaseDistance;
       if (freeCamera) {
@@ -272,6 +313,9 @@ async function main(): Promise<void> {
       }
       player.fixedUpdate(dt, input, view);
       origin.update(player.position);
+      // Hold Interact beside a dormant node (GDD 7). Saved at once (step 4).
+      const woke = interaction.update(dt, simTime, cameraAbs.copy(player.position).add(origin.offset), player.state === 'grounded', input.isDown('interact'));
+      if (woke) writeNow();
     },
     render(dt, alpha) {
       time += dt;
@@ -288,6 +332,12 @@ async function main(): Promise<void> {
       const candidate = canGrapple ? player.findGrappleTarget(view) : null;
       const aiming = canGrapple && player.grappleAim(view, aimPoint, aimNormal);
       aimMote.update(dt, rig.camera, aiming ? aimPoint : null, aiming ? aimNormal : null);
+      cameraAbs.copy(rig.camera.position).add(origin.offset);
+      wake.update(simTime, cameraAbs, dt);
+      updateWakeUniforms(wake, simTime, origin.offset);
+      if (wakeDebug.testVolumes) fillTestVolumes(rig.camera.position, Infinity);
+      nodeVisuals.update(dt, time, interaction);
+      wakeSounds?.hum(interaction.charge);
       visuals.update(dt, time, candidate?.id ?? null);
       avatar.update(dt, player, interp, player.ropeEnd(ropeTarget));
       gust.update(dt);
@@ -310,7 +360,7 @@ async function main(): Promise<void> {
       if (player.lastSafeVersion !== savedVersion && saveTimer > tuning.catch.safeGroundContactTime) {
         savedVersion = player.lastSafeVersion;
         saveTimer = 0;
-        writeSave({ version: 1, seed, activatedNodes: save?.activatedNodes ?? [], lastSafe: player.lastSafe.toArray() as [number, number, number] });
+        writeNow();
       }
 
       post.render(dt);
@@ -324,6 +374,7 @@ async function main(): Promise<void> {
           `glide  pitch ${(MathUtils.radToDeg(player.glidePitch)).toFixed(1)}°  bank ${(MathUtils.radToDeg(player.bank)).toFixed(0)}°  fov ${rig.camera.fov.toFixed(1)}`,
           `tow    ${player.tow ? `${player.tow.target.id} ${player.tow.time.toFixed(1)} s` : candidate ? `candidate ${candidate.id}` : '-'}  release ${player.lastReleaseSpeed.toFixed(1)} m/s`,
           `catch  ${player.catchCount}  safe ${player.lastSafe.toArray().map((v) => v.toFixed(0)).join(', ')}`,
+          `wake   ${wake.activated.size}/${wake.nodes.length} nodes  volumes ${wake.uploaded.length}/${wake.volumes.length}${wakeDebug.testVolumes ? ' (test: all slots)' : ''}  hold ${interaction.target ? `${interaction.target.id} ${(interaction.charge * 100).toFixed(0)}%` : '-'}  cpu ${wake.lastUpdateMs.toFixed(3)} ms`,
         ],
       });
     },
@@ -338,6 +389,7 @@ async function main(): Promise<void> {
   // The title click is the user gesture that lets audio start.
   wind = new Wind(settings.masterVolume);
   rope = new RopeSounds(wind.context, wind.output);
+  wakeSounds = new WakeSounds(wind.context, wind.output);
   if (debug) Object.assign((window as unknown as { __sl: object }).__sl, { wind, pauseMenu, setPaused });
   started = true;
   input.requestPointerLock();

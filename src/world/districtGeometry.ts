@@ -1,4 +1,4 @@
-import { BoxGeometry, Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
+import { BoxGeometry, Euler, Float32BufferAttribute, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Rng } from '../core/rng';
@@ -85,7 +85,16 @@ export function expandDistrict(def: DistrictDef, rng: Rng): ExpandedDistrict {
     }
   }
 
-  if (def.obstacles) solids.push(...generateObstacles(def, def.obstacles, rng.fork('obstacles')));
+  // Nodes stand on pedestals (GDD 7); generated obstacles keep clear of them (D58).
+  const nodes = def.nodes ?? [];
+  const ped = tuning.wake.pedestalSize;
+  for (const n of nodes) {
+    solids.push({ center: [n.position[0], n.position[1] + ped[1] / 2, n.position[2]], size: [ped[0], ped[1], ped[2]], material: 'metal' });
+  }
+  if (def.obstacles) {
+    const keepClear = [...(def.obstacles.keepClear ?? []), ...nodes.map((n): [number, number, number] => [n.position[0], n.position[2], tuning.chamber.nodeClearance])];
+    solids.push(...generateObstacles(def, { ...def.obstacles, keepClear }, rng.fork('obstacles')));
+  }
 
   const t = tuning.chamber;
   const railUp = new Vector3();
@@ -154,12 +163,27 @@ export function colliderGeometry(solids: readonly SolidDef[]): BufferGeometry {
   return merged;
 }
 
-/** Merged render geometry per material. */
-export function renderGeometries(solids: readonly SolidDef[]): Map<SolidMaterial, BufferGeometry> {
+/** Bounding-sphere radius of a box solid (its half diagonal). */
+export function boundRadius(s: { size: Vec3 }): number {
+  return Math.hypot(s.size[0], s.size[1], s.size[2]) / 2;
+}
+
+/** Marks every vertex of a box with its wake group (D60): `aWakeGroup`, 0 = none. */
+export function tagWakeGroup(g: BufferGeometry, group: number): BufferGeometry {
+  const n = g.getAttribute('position').count;
+  g.setAttribute('aWakeGroup', new Float32BufferAttribute(new Float32Array(n).fill(group), 1));
+  return g;
+}
+
+/** Merged render geometry per material; `wakeGroup` tags each box for the wake (D60). */
+export function renderGeometries(
+  solids: readonly SolidDef[],
+  wakeGroup: (s: SolidDef) => number = () => 0,
+): Map<SolidMaterial, BufferGeometry> {
   const groups = new Map<SolidMaterial, BufferGeometry[]>();
   for (const s of solids) {
     const list = groups.get(s.material) ?? [];
-    list.push(solidGeometry(s));
+    list.push(tagWakeGroup(solidGeometry(s), wakeGroup(s)));
     groups.set(s.material, list);
   }
   const out = new Map<SolidMaterial, BufferGeometry>();

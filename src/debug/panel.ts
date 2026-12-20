@@ -10,7 +10,7 @@ import type { UpdraftField } from '../world/updrafts';
 
 /**
  * `?debug` panel (GDD 13): frame time (StatsOverlay), teleport, fog, quality, seed, plus M1 movement
- * tools. Per-district wake arrives with M2 and creature spawning with M5.
+ * tools, and per-district wake (M2). Creature spawning arrives with M5.
  */
 export interface DebugPanelDeps {
   scene: Scene;
@@ -31,10 +31,28 @@ export interface DebugPanelDeps {
   rebuildPost(): void;
   setQuality(preset: QualityPreset): void;
   saveSettings(): void;
+  /** M2: wake the district's nodes (D12). */
+  wake: {
+    nodes: string[];
+    /** Wake one node now, with its wave and echoes. */
+    activate(id: string): void;
+    /** Set the district's wake: the first share of nodes awake at once, the rest asleep. */
+    setLevel(fraction: number): void;
+    level(): number;
+    testVolumes: { testVolumes: boolean };
+  };
 }
 
 export function createDebugPanel(deps: DebugPanelDeps): GUI {
   const gui = new GUI({ title: 'Small Light debug' });
+
+  const wake = gui.addFolder('Wake (M2)');
+  const wk = { node: deps.wake.nodes[0] ?? '', level: deps.wake.level() };
+  wake.add(wk, 'node', deps.wake.nodes).name('node');
+  wake.add({ go: () => deps.wake.activate(wk.node) }, 'go').name('wake node (wave)');
+  wake.add(wk, 'level', 0, 1, 1 / Math.max(1, deps.wake.nodes.length)).name('district wake (instant)').onFinishChange((v: number) => deps.wake.setLevel(v));
+  setInterval(() => (wk.level = deps.wake.level()), 500);
+  wake.add(deps.wake.testVolumes, 'testVolumes').name('fill all 24 volume slots (cost test)');
 
   const world = gui.addFolder('World');
   const tp = {

@@ -175,6 +175,32 @@ export interface LandmarkDef {
   color: Vec3;
 }
 
+/**
+ * A distant prop that answers a node's wave after a delay (GDD 7, step 3; delay = distance / echoSpeed, D13).
+ * It is a lamp mounted on far structure; when its echo arrives it lights, and a small wave colors
+ * the structure around it.
+ */
+export interface EchoDef {
+  position: Vec3;
+  /** Lamp box size (x, y, z), mounted at `position`. */
+  size: Vec3;
+  /** Radius of the small wave the echo spreads around itself. */
+  radius: number;
+}
+
+/** GDD 7 node types. M2 builds beacons; the others' linked machinery arrives with their districts. */
+export type NodeKind = 'beacon' | 'valve' | 'rail' | 'hatch' | 'rotor';
+
+/** An activation node (GDD 7): hold Interact beside it to wake everything within `wakeRadius`. */
+export interface NodeDef {
+  id: string;
+  kind: NodeKind;
+  /** Ground point the node stands on (its pedestal sits on top). */
+  position: Vec3;
+  wakeRadius: number;
+  echoes: EchoDef[];
+}
+
 export interface TeleportDef {
   label: string;
   position: Vec3;
@@ -183,7 +209,11 @@ export interface TeleportDef {
   glide?: boolean;
 }
 
-/** Lights and fog are global (tuning.lighting); a palette colors the district's own surfaces. */
+/**
+ * Lights and fog are global (tuning.lighting); a palette colors the district's own surfaces.
+ * The base colors are the dormant look (the visibility floor, D36); `awake` is what the wake wave
+ * restores (GDD 7, 9).
+ */
 export interface PaletteDef {
   rock: number;
   metal: number;
@@ -194,6 +224,19 @@ export interface PaletteDef {
   glow: Vec3;
   /** HDR color for vents and updraft motes. */
   heat: Vec3;
+  /** Awake colors (GDD 9: strong color fields). Glow colors are HDR. */
+  awake: {
+    rock: number;
+    metal: number;
+    dark: number;
+    beacon: number;
+    glow: Vec3;
+    /** Echo lamps and node cores once lit (HDR). */
+    lamp: Vec3;
+    /** Trains and movers. */
+    machine: number;
+    landmark: Vec3;
+  };
 }
 
 export interface DistrictDef {
@@ -217,6 +260,8 @@ export interface DistrictDef {
   /** Huge moving parts the rope can tie onto (D49). */
   movers?: MoverDef[];
   landmarks: LandmarkDef[];
+  /** Activation nodes (GDD 7). */
+  nodes?: NodeDef[];
   teleports: TeleportDef[];
 }
 
