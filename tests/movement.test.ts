@@ -241,7 +241,7 @@ describe('M1 recovery from every out-of-bounds case', () => {
 });
 
 describe('on foot', () => {
-  it('walks at 3 m/s and strides at 4.5 m/s', () => {
+  it('walks at walkSpeed (4.5 m/s) and strides at strideSpeed (7 m/s)', () => {
     const h = makeHarness();
     h.input.move.set(0, 1);
     h.run(2);

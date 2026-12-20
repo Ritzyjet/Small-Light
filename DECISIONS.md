@@ -111,3 +111,198 @@ Choices made where the design document (`Small Light — Game Design Document.md
 | T10 | M0 reference field | Removed in M1; the test chamber replaces it. | One scene to maintain. |
 | T11 | Collision | Capsule (radius 0.35, height 1.7) against one merged BVH of closed boxes; movement is sub-stepped so no step exceeds half the radius; a capsule found behind a face is pushed out along the face normal. Ground snap uses a ring of five rays under the foot. | No tunnelling at 70 m/s; reliable step edges. |
 | D43 | Hosting | Every push to `master` runs the tests, builds and deploys `dist/` to GitHub Pages (`.github/workflows/pages.yml`). The build uses relative paths (`base: './'`), so it works under the repo's Pages subpath. Add `?debug` or `?seed=` to the Pages URL as usual. | Playtesting from other machines. |
+
+## Movement v1: final tuning (tag `movement-v1`)
+
+A snapshot of every movement setting in `src/tuning.ts` when movement was frozen at the `movement-v1` tag. Speeds are in m/s, distances in m, times in s and angles in degrees. Change `tuning.ts`, not this table. The table records what shipped.
+
+### player, capsule, sim
+
+| Setting | Value | Controls |
+| --- | --- | --- |
+| `player.height` | 1.7 | Capsule height of the wanderer. |
+| `capsule.radius` | 0.35 | Capsule radius used for all collision. |
+| `sim.hz` | 120 | Fixed physics step rate. |
+| `sim.maxFrameDt` | 0.25 | Longest frame time fed to the sim after a stall or tab switch. |
+| `sim.maxSubsteps` | 12 | Cap on physics steps per rendered frame. |
+
+### grounded
+
+| Setting | Value | Controls |
+| --- | --- | --- |
+| `walkSpeed` | 4.5 | Top walking speed. |
+| `strideSpeed` | 7 | Top speed while holding stride. |
+| `gravity` | 9.8 | Gravity everywhere off the rope and out of the glide. |
+| `jumpHeight` | 1 | Height of a standing jump. |
+| `stepUp` | 0.4 | Tallest ledge walked up without a jump. |
+| `slopeLimitDeg` | 50 | Steepest slope that counts as ground. |
+| `acceleration` | 28 | How fast walking speed changes toward the stick. |
+| `snapDistance` | 0.3 | How far down the feet snap to stay on ground over bumps. |
+| `stepProbeMargin` | 0.1 | Extra reach of the step-up probe. |
+| `coyoteTime` | 0.12 | Grace time to jump after walking off an edge. |
+
+### falling
+
+| Setting | Value | Controls |
+| --- | --- | --- |
+| `terminalSpeed` | 100 | Fastest fall without the glider. |
+| `airControl` | 4 | How much the stick steers a fall. |
+
+### glide
+
+| Setting | Value | Controls |
+| --- | --- | --- |
+| `unfurlTime` | 0.4 | Time for the sail to open. |
+| `minSpeed` | 14 | Speed below which the sail stalls; also the floor used for turn rate. |
+| `maxSpeed` | 95 | Top glide speed. |
+| `cruiseSpeed` | 24 | Hands-off trim speed. |
+| `cruiseSinkRate` | 1.6 | Sink rate at cruise (sets the glide ratio). |
+| `pullUpEfficiency` | 0.95 | Share of speed turned into height when pulling up. |
+| `highSpeedDrag` | 0.3 | Drag scale above cruise, so a dive's speed lasts. |
+| `diveBoost` | 1.6 | Extra acceleration in a steep dive. |
+| `diveBoostStartDeg` | 12 | Dive angle where the boost starts. |
+| `diveBoostFullDeg` | 45 | Dive angle where the boost is full. |
+| `overspeedBleedTime` | 2.5 | Time to bleed a terminal-speed entry down to `maxSpeed`. |
+| `dragFadeDeg` | 6 | Climb angle over which drag fades out, so pull-ups trade speed for height cleanly. |
+| `minimumAirspeed` | 4 | Floor on airspeed used by the glide model. |
+| `bankLimitDeg` | 60 | Steepest bank. |
+| `maxDivePitchDeg` | -70 | Steepest nose-down attitude. |
+| `maxClimbPitchDeg` | 45 | Steepest nose-up attitude. |
+| `pitchRateDeg` | 140 | How fast the nose follows pitch input. |
+| `bankRateDeg` | 160 | How fast the bank follows roll input. |
+| `mouseYawGain` | 1 | Mouse turn sensitivity while gliding. |
+| `mousePitchGain` | 1 | Mouse pitch sensitivity while gliding. |
+| `autoRollGain` | 0.35 | How much turning banks the sail by itself. |
+| `stallLiftLoss` | 0.35 | Sink acceleration while stalled, as a share of gravity. |
+| `stallMaxSink` | 7 | Fastest sink while stalled. |
+| `stallSpeedGain` | 0.3 | Speed regained per second of stalled sag. |
+| `stallRecoverySpeed` | 16 | Speed at which a stall ends. |
+| `stallSinkRecoveryTime` | 0.25 | Time constant for stall sink to fade after recovery. |
+| `stallWobbleDeg` | 6 | Sail wobble size while stalled (the only stall cue). |
+| `stallWobbleHz` | 2.2 | Sail wobble rate while stalled. |
+| `furlBelowSpeed` | 6 | Speed below which the sail folds and the player falls. |
+
+### wall
+
+| Setting | Value | Controls |
+| --- | --- | --- |
+| `maxNormalY` | 0.3 | Steepest surface that still counts as a wall. |
+| `chestHeight` | 1 | Height of the wall probe on the body. |
+| `runReach` | 0.9 | How close a wall must be to start a run. |
+| `runMinSpeed` | 8 | Slowest speed that starts a wall run. |
+| `runMinAlongShare` | 0.5 | Share of velocity that must run along the wall. |
+| `runBoost` | 6 | Speed added when a run starts. |
+| `runAcceleration` | 5 | Dive-like speed gain while running. |
+| `runBrake` | 12 | Slowing when the stick pulls back. |
+| `runMaxSpeed` | 65 | Top wall-run speed. |
+| `runOverspeedBleed` | 8 | Bleed above `runMaxSpeed`. |
+| `runStickTime` | 0.6 | Time with no gravity at the start of a run. |
+| `runGravityMax` | 0.55 | Share of gravity by the end of a run. |
+| `runMaxTime` | 3.5 | Longest wall run. |
+| `runEntryRiseMax` | 6 | Upward speed kept when a run starts. |
+| `runEntrySinkMax` | 3 | Downward speed kept when a run starts. |
+| `runEndSpeed` | 6 | Speed below which a run ends. |
+| `runCooldown` | 0.35 | Time before the same wall can be run again. |
+| `jumpOut` | 8 | Push away from the wall on a wall jump. |
+| `jumpUp` | 7 | Upward kick on a wall jump. |
+| `rushMultiplier` | 1.7 | How strongly wall-run speed drives the wind and FOV rush. |
+| `stickSpeed` | 2 | Speed pressing the body onto the wall. |
+| `climbGrabTime` | 0.25 | Time facing a wall in the air before grabbing it. |
+| `climbGrabMaxFallSpeed` | 14 | Fastest fall that can still grab a wall. |
+| `climbReach` | 0.5 | How close a wall must be to grab it. |
+| `climbSpeed` | 2.2 | Climbing speed. |
+| `climbJumpOut` | 6 | Push away on a climb jump. |
+| `climbJumpUp` | 4.5 | Upward kick on a climb jump. |
+| `mantleReach` | 0.8 | How far over a ledge top the mantle checks. |
+| `mantleProbeHeight` | 1.8 | Height above the hands probed for a ledge top. |
+
+### landing
+
+| Setting | Value | Controls |
+| --- | --- | --- |
+| `softLandingSpeed` | 12 | Fastest impact that lands cleanly; faster becomes a skid-roll. |
+| `skidRollDuration` | 1.5 | Length of the skid-roll after a hard landing. |
+| `skidDeceleration` | 10 | Slowing during the skid-roll. |
+
+### updraft
+
+| Setting | Value | Controls |
+| --- | --- | --- |
+| `speed` | [8, 14] | GDD reference range; the columns read their own speeds (22–28) from district data. |
+| `edgeFalloff` | 0.35 | Share of the radius over which lift fades at the edge. |
+| `topFade` | 0.3 | Share of the height over which lift fades at the top. |
+| `motesPerColumn` | 220 | Rising motes drawn per column. |
+| `moteSize` | 2.2 | Mote size. |
+| `moteRise` | 0.6 | Mote rise speed as a share of the column speed. |
+
+### grapple
+
+| Setting | Value | Controls |
+| --- | --- | --- |
+| `range` | 160 | Longest shot. |
+| `shotSpeed` | 420 | Speed of the hook in flight. |
+| `retractSpeed` | 600 | Speed of a missed hook coming back. |
+| `bodyAimAssist` | 4 | Aim forgiveness toward moving bodies. |
+| `minRopeLength` | 4 | Shortest rope that reeling in reaches. |
+| `handHeight` | 1.3 | Height of the rope hand on the body. |
+| `cooldown` | 0.1 | Time between shots. |
+| `kitePitchRateDeg` | 70 | Pitch rate of glide steering on the rope. |
+| `kiteClimbRateDeg` | 6 | Hands-off climb of the flight path on the rope. |
+| `reelSpeed` | 18 | Rope shortening speed while Shift is held. |
+| `ropeKeep` | 0.95 | Speed kept when the rope swings the body round a fixed anchor. |
+| `ropeKeepMinSpeed` | 2 | Speed below which the rope neither keeps speed nor pumps the swing. |
+| `swingPump` | 7 | Speed gained per second while swinging down on a taut rope. |
+| `tautSlack` | 0.3 | Slack under which the rope counts as taut. |
+| `swingMaxAttachTime` | 0 | Time limit on a fixed anchor (0 = no limit). |
+| `towPull` | 45 | Pull of a moving target on the rope. |
+| `towStretch` | 6 | Stretch before a moving target's pull is full. |
+| `towDamping` | 1.2 | Fade of velocity relative to a moving target. |
+| `maxAttachTime` | 40 | Longest tow on a train or mover before the rope lets go. |
+| `snapDistance` | 200 | Distance from a moving target at which the rope snaps. |
+| `whaleMaxAttachTime` | 45 | Longest tow on a whale (M5). |
+| `slingshotFraction` | 0.55 | Share of tow speed kept on release. |
+| `slingshotLift` | 10 | Upward kick on release. |
+| `slingshotDownward` | 0 | Share of the target's downward speed kept on release. |
+| `releaseSpeedCap` | 100 | Fastest speed after release. |
+| `glideReleaseSpeed` | 12 | Speed above which a release goes straight into a glide. |
+| `shimmerRate` | 3 | Shimmer rate of the train car or mover the aim is on. |
+
+### catch
+
+| Setting | Value | Controls |
+| --- | --- | --- |
+| `fadeDuration` | 1.2 | Fade time of the soft catch. |
+| `safeGroundContactTime` | 2 | How old a ground sample must be before the soft catch can return the player to it. |
+| `safeTrailInterval` | 0.25 | How often a safe ground position is sampled. |
+| `recoverHoldTime` | 3 | How long Recover is held to trigger a catch when stuck. |
+
+### camera
+
+| Setting | Value | Controls |
+| --- | --- | --- |
+| `fov` | 70 | Field of view at rest. |
+| `fovMaxAtSpeed` | 98 | Field of view at full speed. |
+| `fovFullSpeed` | 75 | Speed that reaches `fovMaxAtSpeed`. |
+| `climbFovPerMs` | 0.25 | Field of view added per m/s of climb. |
+| `climbFovMax` | 8 | Most field of view added by climbing. |
+| `fovResponse` | 4 | How fast the field of view follows. |
+| `near` | 0.3 | Near clip plane. |
+| `far` | 30000 | Far clip plane. |
+| `orbitDistance` | 4.5 | Camera distance on foot. |
+| `flightChaseDistance` | 9 | Camera distance in flight. |
+| `pitchLimit` | 1.5 | Steepest orbit pitch (radians). |
+| `pivotHeight` | 1.5 | Height of the orbit pivot. |
+| `chaseHeight` | 3.5 | Height of the chase camera above the player. |
+| `chaseResponse` | 4 | How fast the chase camera follows. |
+| `orbitResponse` | 25 | How fast the orbit camera follows. |
+| `lookAhead` | 12 | How far ahead of the flight path the camera looks. |
+| `collisionMargin` | 0.3 | Gap the camera keeps from scenery. |
+| `minDistance` | 0.6 | Closest the camera gets when pushed in by scenery. |
+| `fallExtraDistance` | 3 | Extra distance while falling. |
+| `vistaDriftDelay` | 4 | Idle time before the camera drifts toward a vista. |
+| `vistaDriftMaxDistance` | 25 | Farthest vista drift. |
+| `vistaEdgeDrop` | 20 | Drop that marks an edge worth drifting toward. |
+| `vistaEdgeRadius` | 6 | Radius searched for such an edge. |
+| `vistaDriftSpeed` | 2 | Drift speed. |
+| `vistaReturnSpeed` | 30 | Return speed when the player moves. |
+| `edgeCheckInterval` | 0.5 | How often the edge search runs. |
