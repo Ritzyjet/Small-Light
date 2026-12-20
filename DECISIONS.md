@@ -79,3 +79,4 @@ Choices made where the design document (`Small Light — Game Design Document.md
 | T9 | Free camera | A debug fly camera (WASD, Space up, C down, Shift fast), toggled with F under `?debug`. | Inspection without the player. |
 | T10 | M0 reference field | Removed in M1; the test chamber replaces it. | One scene to maintain. |
 | T11 | Collision | Capsule (radius 0.35, height 1.7) against one merged BVH of closed boxes; movement is sub-stepped so no step exceeds half the radius; a capsule found behind a face is pushed out along the face normal. Ground snap uses a ring of five rays under the foot. | No tunnelling at 70 m/s; reliable step edges. |
+| D43 | Hosting | Every push to `master` runs the tests, builds and deploys `dist/` to GitHub Pages (`.github/workflows/pages.yml`). The build uses relative paths (`base: './'`), so it works under the repo's Pages subpath. Add `?debug` or `?seed=` to the Pages URL as usual. | Playtesting from other machines. |
