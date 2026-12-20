@@ -6,8 +6,6 @@ import {
   CanvasTexture,
   Color,
   CylinderGeometry,
-  DirectionalLight,
-  HemisphereLight,
   InstancedMesh,
   MathUtils,
   Matrix4,
@@ -29,6 +27,7 @@ import { tuning } from '../tuning';
 import type { SolidMaterial } from './district';
 import { renderGeometries, solidGeometry } from './districtGeometry';
 import type { DistrictPhysics } from './districtPhysics';
+import { applyRim } from '../render/lighting';
 
 /**
  * Renders a district: merged solids per material, glowing bands, rail beam, vents, updraft motes,
@@ -45,20 +44,15 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
   const pal = def.palette;
   const zero = origin.toLocal(new Vector3());
 
-  // Lights: direction-only, so never rebased.
-  const hemi = new HemisphereLight(pal.sky, pal.ground, 0.9);
-  hemi.userData.noRebase = true;
-  const rim = new DirectionalLight(pal.rim, 0.55);
-  rim.position.set(-0.4, 0.6, -1);
-  rim.userData.noRebase = true;
-  rim.target.userData.noRebase = true;
-  scene.add(hemi, rim, rim.target);
-
-  // Solids, merged per material.
+  // Solids, merged per material, with the fresnel rim so big forms read (lights: WorldLighting).
   const materials: Record<SolidMaterial, MeshStandardMaterial> = {
-    rock: new MeshStandardMaterial({ color: pal.rock, roughness: 0.95, metalness: 0.05 }),
-    metal: new MeshStandardMaterial({ color: pal.metal, roughness: 0.7, metalness: 0.35 }),
-    dark: new MeshStandardMaterial({ color: pal.dark, roughness: 0.9, metalness: 0.2 }),
+    rock: applyRim(new MeshStandardMaterial({ color: pal.rock, roughness: 0.95, metalness: 0.05 })),
+    metal: applyRim(new MeshStandardMaterial({ color: pal.metal, roughness: 0.7, metalness: 0.35 })),
+    dark: applyRim(new MeshStandardMaterial({ color: pal.dark, roughness: 0.9, metalness: 0.2 })),
+    // Flight rings glow faintly so a line reads from far away.
+    beacon: applyRim(
+      new MeshStandardMaterial({ color: pal.beacon, emissive: pal.beacon, emissiveIntensity: tuning.chamber.beaconGlow, roughness: 0.6, metalness: 0.3 }),
+    ),
   };
   for (const [material, geometry] of renderGeometries(physics.expanded.solids)) {
     const mesh = new Mesh(geometry, materials[material]);
@@ -75,10 +69,20 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
     scene.add(beam);
   }
 
-  // Glowing bands on ribs: HDR color above 1 feeds the bloom.
+  // Glowing bands on ribs: HDR color above 1 feeds the bloom. Edge strips get a dimmer copy:
+  // they are seen up close, where full bloom would swamp the view.
   const glow = new Color(...pal.glow);
-  if (physics.expanded.bands.length > 0) {
-    const bandGeometry = mergeGeometries(physics.expanded.bands.map((b) => solidGeometry(b)), false);
+  if (def.glowEdges.length > 0) {
+    const edgeGeometry = mergeGeometries(def.glowEdges.map((b) => solidGeometry(b)), false);
+    if (edgeGeometry) {
+      const edges = new Mesh(edgeGeometry, new MeshBasicMaterial({ color: glow.clone().multiplyScalar(tuning.chamber.edgeGlow) }));
+      edges.position.copy(zero);
+      scene.add(edges);
+    }
+  }
+  const glowing = physics.expanded.bands;
+  if (glowing.length > 0) {
+    const bandGeometry = mergeGeometries(glowing.map((b) => solidGeometry(b)), false);
     if (bandGeometry) {
       const bands = new Mesh(bandGeometry, new MeshBasicMaterial({ color: glow }));
       bands.position.copy(zero);
@@ -212,7 +216,8 @@ function buildTrainVisual(physics: DistrictPhysics) {
   const t = tuning.train;
   const cars = physics.trains.flatMap((train) => train.cars);
   const geometry = new BoxGeometry(t.carWidth, t.carHeight, t.carLength);
-  const material = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.4 });
+  // A warm self-glow (lit windows, in spirit) so the train reads from anywhere in the chamber.
+  const material = applyRim(new MeshStandardMaterial({ color: 0xffffff, emissive: tuning.train.emissive, roughness: 0.6, metalness: 0.4 }));
   const mesh = new InstancedMesh(geometry, material, Math.max(1, cars.length));
   mesh.frustumCulled = false;
   mesh.userData.noRebase = true;
@@ -222,7 +227,7 @@ function buildTrainVisual(physics: DistrictPhysics) {
   const p = new Vector3();
   const tan = new Vector3();
   const up = new Vector3(0, 1, 0);
-  const base = new Color(0x3a3f4e);
+  const base = new Color(0x56607a);
   const lit = new Color(1.6, 1.25, 0.8);
   const c = new Color();
 

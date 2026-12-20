@@ -1,5 +1,5 @@
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Points, PointsMaterial, Vector3 } from 'three';
-import type { Scene } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments, Points, PointsMaterial, Vector3 } from 'three';
+import type { Camera, Scene } from 'three';
 import type { Rng } from '../core/rng';
 import { tuning } from '../tuning';
 
@@ -92,5 +92,61 @@ export class Gust {
       p[i * 3 + 2] = p[i * 3 + 2]! + v[i * 3 + 2]! * dt;
     }
     this.points.geometry.attributes.position!.needsUpdate = true;
+  }
+}
+
+/**
+ * Speed streaks (playtest note 2): faint lines rushing past the camera at high speed.
+ * Built in camera space and moved with the camera each frame, so never rebased.
+ */
+export class SpeedStreaks {
+  private readonly lines: LineSegments;
+  private readonly material: LineBasicMaterial;
+  private readonly positions: Float32Array;
+  private readonly seeds: Float32Array;
+
+  constructor(scene: Scene, rng: Rng) {
+    const s = tuning.streaks;
+    this.positions = new Float32Array(s.count * 6);
+    this.seeds = new Float32Array(s.count * 3);
+    for (let i = 0; i < s.count; i++) {
+      const a = rng.range(0, Math.PI * 2);
+      const r = rng.range(s.radius[0], s.radius[1]);
+      this.seeds[i * 3] = Math.cos(a) * r;
+      this.seeds[i * 3 + 1] = Math.sin(a) * r;
+      this.seeds[i * 3 + 2] = rng.range(0, s.depth);
+    }
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(this.positions, 3));
+    this.material = new LineBasicMaterial({ color: 0xcfe0ff, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, fog: false });
+    this.lines = new LineSegments(geometry, this.material);
+    this.lines.frustumCulled = false;
+    this.lines.userData.noRebase = true;
+    this.lines.visible = false;
+    scene.add(this.lines);
+  }
+
+  update(dt: number, camera: Camera, speed: number, enabled: boolean): void {
+    const s = tuning.streaks;
+    const t = enabled ? Math.min(1, Math.max(0, (speed - s.fromSpeed) / (s.fullSpeed - s.fromSpeed))) : 0;
+    this.lines.visible = t > 0;
+    if (t <= 0) return;
+    this.material.opacity = s.opacity * t;
+    this.lines.position.copy(camera.position);
+    this.lines.quaternion.copy(camera.quaternion);
+    const len = speed * s.lengthPerSpeed;
+    const p = this.positions;
+    for (let i = 0; i < s.count; i++) {
+      // Depth runs from far ahead (-depth) toward the camera; wrap when it passes behind.
+      let d = this.seeds[i * 3 + 2]! + speed * dt;
+      if (d > s.depth) d -= s.depth;
+      this.seeds[i * 3 + 2] = d;
+      const x = this.seeds[i * 3]!;
+      const y = this.seeds[i * 3 + 1]!;
+      const z = d - s.depth;
+      p[i * 6] = x; p[i * 6 + 1] = y; p[i * 6 + 2] = z;
+      p[i * 6 + 3] = x; p[i * 6 + 4] = y; p[i * 6 + 5] = z - len;
+    }
+    this.lines.geometry.attributes.position!.needsUpdate = true;
   }
 }

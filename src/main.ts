@@ -1,4 +1,4 @@
-import { Color, MathUtils, Scene, Vector3 } from 'three';
+import { MathUtils, Scene, Vector3 } from 'three';
 import type { WebGLRenderer } from 'three';
 import { CameraRig } from './core/camera';
 import { FloatingOrigin } from './core/floatingOrigin';
@@ -14,7 +14,9 @@ import { Avatar } from './player/avatar';
 import { Player } from './player/player';
 import type { ViewInfo } from './player/player';
 import { PlayerCamera } from './player/playerCamera';
-import { Gust, ScreenFade } from './render/effects';
+import { Gust, ScreenFade, SpeedStreaks } from './render/effects';
+import { Wind } from './audio/wind';
+import { WorldLighting } from './render/lighting';
 import { PostChain } from './render/post';
 import { detectQuality, parseQuality, pixelRatioFor } from './render/quality';
 import { applyFog, createRenderer } from './render/renderer';
@@ -51,9 +53,8 @@ async function main(): Promise<void> {
   const district = testChamber;
   const rng = new Rng(seed);
   const scene = new Scene();
-  tuning.fog.color = district.palette.fog;
-  scene.background = new Color(district.palette.fog);
   const fog = applyFog(scene);
+  const lighting = new WorldLighting(scene, fog);
   const rig = new CameraRig(container.clientWidth / Math.max(1, container.clientHeight));
   const origin = new FloatingOrigin(scene, tuning.origin.rebaseDistance, tuning.origin.snap);
   const physics = buildDistrictPhysics(district, origin, rng.fork(`district:${district.id}`));
@@ -130,6 +131,12 @@ async function main(): Promise<void> {
     if (on) fly.teleport(rig.camera.position.clone());
   };
 
+  // Backtick tuning panel: every value in tuning.ts, live, with copy to clipboard (dev builds or ?debug).
+  if (debug || import.meta.env.DEV) {
+    const { createTuningPanel } = await import('./debug/tuningPanel');
+    createTuningPanel();
+  }
+
   let stats: StatsOverlay | null = null;
   if (debug) {
     const [{ StatsOverlay }, { createDebugPanel }] = await Promise.all([import('./debug/stats'), import('./debug/panel')]);
@@ -140,8 +147,9 @@ async function main(): Promise<void> {
       quality,
       seed,
       teleports: district.teleports,
-      teleport: (abs, yaw) => {
+      teleport: (abs, yaw, glide) => {
         if (freeCamera) fly.teleport(origin.toLocal(abs));
+        else if (glide) player.startGlide(abs, tuning.glide.cruiseSpeed, yaw);
         else player.teleport(abs, yaw);
         rig.yaw = yaw;
         origin.update(freeCamera ? fly.position : player.position);
@@ -166,6 +174,8 @@ async function main(): Promise<void> {
     Object.assign(window, { __sl: { scene, renderer, rig, origin, player, physics, playerCamera, input, stats, tuning, view, fly, setFreeCamera } });
   }
 
+  const streaks = new SpeedStreaks(scene, new Rng(seed).fork('streaks'));
+  let wind: Wind | null = null;
   let savedVersion = player.lastSafeVersion;
   let saveTimer = 0;
   let time = 0;
@@ -209,6 +219,9 @@ async function main(): Promise<void> {
       avatar.update(dt, player, interp, player.tow ? player.tow.target.getPoint(ropeTarget) : null);
       gust.update(dt);
       fade.set(player.catchFade);
+      lighting.update(freeCamera ? null : interp);
+      streaks.update(dt, rig.camera, freeCamera ? 0 : player.speed, !playerCamera.reduceMotion && player.airborne);
+      wind?.update(dt, freeCamera ? 0 : player.speed, player.verticalSpeed, !freeCamera && player.airborne);
 
       // Persist the last safe ground (GDD 7), at most every couple of seconds.
       saveTimer += dt;
@@ -237,6 +250,9 @@ async function main(): Promise<void> {
 
   renderer.domElement.addEventListener('click', () => input.requestPointerLock());
   await showTitle(save !== null);
+  // The title click is the user gesture that lets audio start.
+  wind = new Wind();
+  if (debug) Object.assign((window as unknown as { __sl: object }).__sl, { wind });
   input.requestPointerLock();
 }
 

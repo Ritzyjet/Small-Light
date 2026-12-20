@@ -331,14 +331,16 @@ describe('on foot', () => {
     const h = makeHarness();
     h.player.teleport(new Vector3(100, 320, 161));
     h.input.move.set(0, 1);
-    h.run(6);
-    expect(h.abs().y).toBeGreaterThan(323);
+    let top = -Infinity;
+    h.run(6, undefined, () => { top = Math.max(top, h.abs().y); });
+    expect(top).toBeGreaterThan(323);
 
     const steep = makeHarness();
     steep.player.teleport(new Vector3(120, 320, 159));
     steep.input.move.set(0, 1);
-    steep.run(6);
-    expect(steep.abs().y).toBeLessThan(321.5);
+    let steepTop = -Infinity;
+    steep.run(6, undefined, () => { steepTop = Math.max(steepTop, steep.abs().y); });
+    expect(steepTop).toBeLessThan(321.5);
   });
 
   it('walking off the cliff falls, unfurls on Space, and glides', () => {

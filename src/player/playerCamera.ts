@@ -103,7 +103,10 @@ export class PlayerCamera {
 
     // FOV with speed (airborne only).
     const speedT = player.airborne ? MathUtils.clamp((player.speed - tuning.glide.cruiseSpeed) / (tuning.glide.maxSpeed - tuning.glide.cruiseSpeed), 0, 1) : 0;
-    const fovTarget = this.reduceMotion ? c.fov : MathUtils.lerp(c.fov, c.fovMaxAtSpeed, speedT);
+    // The slingshot: a hard climb out of a dive widens the view a little more.
+    const climb = player.state === 'gliding' ? Math.max(0, player.verticalSpeed) : 0;
+    const climbKick = Math.min(c.climbFovMax, climb * c.climbFovPerMs);
+    const fovTarget = this.reduceMotion ? c.fov : MathUtils.lerp(c.fov, c.fovMaxAtSpeed, speedT) + climbKick;
     this.fov = MathUtils.lerp(this.fov, fovTarget, 1 - Math.exp(-c.fovResponse * dt));
     if (Math.abs(this.rig.camera.fov - this.fov) > 0.01) {
       this.rig.camera.fov = this.fov;

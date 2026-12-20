@@ -14,7 +14,7 @@ Choices made where the design document (`Small Light — Game Design Document.md
 | D6 | Quality UI | Preset is chosen automatically at startup, can be forced with `?quality=low\|medium\|high`, and gets one "Quality" row in the pause menu. | GDD 13 requires presets; GDD 12 lists no control for them. |
 | D7 | Grapple range | 120 m is the range to attach; the rope snaps beyond 200 m. | "Max 20 s or 200 m range" was ambiguous. |
 | D8 | Grapple from the ground | Allowed from any state; being pulled off the ground unfurls automatically. | Unspecified. |
-| D9 | Trains and "unassisted speed" | Trains run at 25–45 m/s. "Unassisted speed" in M1 acceptance means the 18 m/s cruise. | Neither was defined. |
+| D9 | Trains and "unassisted speed" | Trains run at 25–45 m/s. "Unassisted speed" in M1 acceptance means the cruise speed (18 m/s, 24 m/s since D33). | Neither was defined. |
 | D10 | Last safe ground | Only static ground counts; never trains, platforms or creatures. | Respawning on a moving object could drop the player into the void. |
 | D11 | Seed scope | `?seed=` changes procedural detail and decoration only. Layout, nodes, trails and collision stay fixed. Saves are keyed by seed. | A seed that moved layout would break hand-placed content and saves. |
 | D12 | District state | A district's dormant / stirring / awake state is the fraction of its nodes activated. The debug "set wake per district" sets that. | Mapping from nodes to district state was unspecified. |
@@ -43,6 +43,17 @@ Choices made where the design document (`Small Light — Game Design Document.md
 | D30 | Wanderer readability | The wanderer's colors carry a 35% warm emissive term instead of an extra light. | From behind in flight the figure was a black shape; GDD 9 allows few real lights. |
 | D31 | Where layout numbers live | District layout (positions, sizes, updraft strengths) lives in district data files; `tuning.ts` holds every number used by code. | GDD 13: districts are data. |
 | D32 | Bad positions | The floating origin ignores a non-finite focus, and a non-finite player position triggers the soft catch at once. | A NaN once poisoned the origin offset in testing. |
+
+## Playtest 1 rulings
+
+| # | Topic | Decision | Why |
+| --- | --- | --- | --- |
+| D33 | Faster movement (overrides GDD numbers) | Walk 4.5 m/s (GDD 3), stride 7 (GDD 4.5). Glide cruise 24 m/s with sink 1.6 (keeps the GDD's 15:1 ratio), top speed 75 (GDD 60), pull-up efficiency 0.85 (GDD 0.7), pitch rate 140°/s, terminal fall 80 m/s (GDD 70) so the top glide speed stays below it. The 14 m/s no-stall line is unchanged. | Playtest: "movement is a little slow". |
+| D34 | Dive boost | Below 12° of dive the glide model is unchanged; from 12° to 45° gravity's pull along the path ramps to 1.6×, as if the sail tucks. Cruise to 55 m/s now takes 2.6 s instead of 6.7 s. | Playtest: reach top speed sooner. A plain gravity increase would have changed trim and the glide ratio. |
+| D35 | Speed and slingshot cues | FOV widens from 70° to 98° between cruise and top speed, plus up to 8° more while climbing hard. Speed streaks show from 32 m/s (off with reduce motion). Procedural wind: band-passed noise whose loudness and pitch follow airspeed, plus a low swell under climbs. The wind is the first audio; it starts on the title click. | Playtest: a clear rush on the way down, a lift on the way up. GDD 11 allows world sound; no UI sounds. |
+| D36 | Visibility floor | Dormant spaces stay dim and blue-gray but readable: ambient + hemisphere fill, one cool key light, a fresnel rim on every big form, dark-blue fog (not black), a soft warm light following the wanderer, glowing strips on the cliff lip and chasm edges, and a faint warm glow on the train. All in `tuning.lighting`, live in the debug panel. | Playtest: "far too dark". GDD 9's dark-until-woken mood is kept by holding saturation and emissive glow back for woken things. |
+| D37 | Obstacle field | Seeded from district data (`obstacles`): 70 lone pillars, 30 fins, 9 weave clusters with cross-beams, 140 hanging cables lost in fog, and four ringed flight lines: two easy (wide corridors, 26–32 m rings) and two tight (a pillar slalom, a cable curtain; 14–16 m corridors, 10–11 m rings). Nothing is generated inside a line's corridor, within 35 m of an updraft column or within 40 m of the rail; tests ray-check this for three seeds. | Playtest: more to fly around, with easy and tight lines. GDD rings are not collectibles: they only mark lines, nothing counts them. |
+| D38 | Tuning panel | Backtick toggles a panel with a control for every value in `tuning.ts` (dev builds or `?debug`) and a button that copies them as a pasteable object literal. Values read at startup (geometry, counts) need a reload to show. | Playtest note 4. Debug only, so the no-text rule holds for players. |
 
 ## Technical decisions
 

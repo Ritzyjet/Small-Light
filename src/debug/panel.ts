@@ -18,7 +18,7 @@ export interface DebugPanelDeps {
   quality: QualityPreset;
   seed: string;
   teleports: TeleportDef[];
-  teleport(absolute: Vector3, yaw: number): void;
+  teleport(absolute: Vector3, yaw: number, glide?: boolean): void;
   launchGlide(): void;
   triggerCatch(): void;
   stumble(): void;
@@ -39,7 +39,7 @@ export function createDebugPanel(deps: DebugPanelDeps): GUI {
     target: deps.teleports[0]?.label ?? '',
     go: () => {
       const t = deps.teleports.find((x) => x.label === tp.target);
-      if (t) deps.teleport(new Vector3(...t.position), MathUtils.degToRad(t.yawDeg));
+      if (t) deps.teleport(new Vector3(...t.position), MathUtils.degToRad(t.yawDeg), t.glide);
     },
   };
   world.add(tp, 'target', deps.teleports.map((t) => t.label)).name('teleport to');
@@ -72,12 +72,22 @@ export function createDebugPanel(deps: DebugPanelDeps): GUI {
   const render = gui.addFolder('Render');
   const q = { quality: deps.quality };
   render.add(q, 'quality', QUALITY_PRESETS).onChange((v: QualityPreset) => deps.setQuality(v));
-  render.add(tuning.fog, 'enabled').name('fog').onChange((on: boolean) => {
-    deps.scene.fog = on ? deps.fog : null;
-  });
-  render.add(tuning.fog, 'density', 0, 0.001, 0.00001).name('fog density').onChange((d: number) => {
-    deps.fog.density = d;
-  });
+  render.add(tuning.fog, 'enabled').name('fog');
+  render.add(tuning.fog, 'density', 0, 0.0005, 0.000005).name('fog density');
+
+  // Visibility floor (applies live: WorldLighting re-reads these every frame).
+  const light = gui.addFolder('Lighting');
+  const L = tuning.lighting;
+  light.add(L, 'ambientIntensity', 0, 3, 0.01).name('ambient');
+  light.add(L, 'hemisphereIntensity', 0, 4, 0.01).name('hemisphere');
+  light.add(L, 'keyIntensity', 0, 4, 0.01).name('key light');
+  light.add(L, 'rimStrength', 0, 2, 0.01).name('rim strength');
+  light.add(L, 'rimPower', 0.5, 8, 0.1).name('rim sharpness');
+  light.addColor(L, 'rimColor').name('rim color');
+  light.addColor(L, 'fogColor').name('fog color');
+  light.add(L.playerLight, 'intensity', 0, 400, 1).name('player light');
+  light.add(L.playerLight, 'distance', 0, 200, 1).name('player light range');
+  light.addColor(L.playerLight, 'color').name('player light color');
   render.add(tuning.bloom, 'enabled').name('bloom').onChange(deps.rebuildPost);
   render.add(tuning.bloom, 'intensity', 0, 4, 0.05).name('bloom intensity').onChange(deps.rebuildPost);
   render.add(tuning.bloom, 'threshold', 0, 2, 0.01).name('bloom threshold').onChange(deps.rebuildPost);
@@ -98,6 +108,7 @@ export function createDebugPanel(deps: DebugPanelDeps): GUI {
   move.close();
   fly.close();
   render.close();
+  light.close();
   seedFolder.close();
   return gui;
 }

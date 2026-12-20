@@ -22,9 +22,9 @@ export function createRenderer(container: HTMLElement): WebGLRenderer {
   return renderer;
 }
 
-/** Strong exponential fog with a tinted horizon (GDD 5, technique 5). Background matches the fog. */
+/** Strong exponential fog with a tinted horizon (GDD 5, technique 5). WorldLighting keeps it in sync with tuning. */
 export function applyFog(scene: Scene): FogExp2 {
-  const fog = new FogExp2(tuning.fog.color, tuning.fog.density);
+  const fog = new FogExp2(tuning.lighting.fogColor, tuning.fog.density);
   scene.fog = tuning.fog.enabled ? fog : null;
   return fog;
 }

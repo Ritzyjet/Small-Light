@@ -5,7 +5,7 @@ import { tuning } from '../tuning';
  * Arcade glide energy model (GDD 4, Unfurl and glide). Pure functions of tuning values.
  *
  * Speed changes along the flight path:
- *   descending:  dv/dt = -g·sinγ − k·v²·dragBlend(γ)
+ *   descending:  dv/dt = -g·sinγ·boost(γ) − k·v²   (boost > 1 only on steep dives)·dragBlend(γ)
  *   climbing:    dv/dt = −g·sinγ / efficiency
  * The climb term makes a pull-up gain exactly efficiency × (v₀² − v₁²) / 2g of height, the GDD's
  * formula. Drag fades out over the first few degrees of climb so the two regimes join smoothly.
@@ -34,7 +34,14 @@ export function glideAcceleration(v: number, gamma: number): number {
     const blend = 1 - MathUtils.smoothstep(gamma, 0, tuning.glide.dragFadeDeg * DEG);
     return (-gravity * sin) / tuning.glide.pullUpEfficiency - dragCoefficient() * v * v * blend;
   }
-  return -gravity * sin - dragCoefficient() * v * v;
+  return -gravity * sin * diveBoost(gamma) - dragCoefficient() * v * v;
+}
+
+/** Steep dives accelerate harder than gravity alone; shallow glides and trim are untouched. */
+export function diveBoost(gamma: number): number {
+  const gl = tuning.glide;
+  const t = MathUtils.smoothstep(-gamma, gl.diveBoostStartDeg * DEG, gl.diveBoostFullDeg * DEG);
+  return 1 + (gl.diveBoost - 1) * t;
 }
 
 /** Height gained by an ideal pull-up from v0 back to cruise (the GDD's formula). */

@@ -132,6 +132,11 @@ export class Player {
     return this.state === 'gliding' ? this.glideSpeed : this.velocity.length();
   }
 
+  /** Vertical speed in the world (m/s, up positive), including updraft lift while gliding. */
+  get verticalSpeed(): number {
+    return this.state === 'gliding' ? this.glideSpeed * Math.sin(this.glidePitch) + this.air : this.velocity.y;
+  }
+
   get airborne(): boolean {
     return this.state === 'falling' || this.state === 'gliding' || this.state === 'towed';
   }

@@ -5,6 +5,7 @@ import type { Rng } from '../core/rng';
 import { tuning } from '../tuning';
 import type { DistrictDef, SolidDef, SolidMaterial, Vec3 } from './district';
 import { RailLoop } from './train';
+import { generateObstacles } from './obstacles';
 
 /**
  * Turns district data into the full list of static solids (authored solids plus seeded ribs,
@@ -90,6 +91,8 @@ export function expandDistrict(def: DistrictDef, rng: Rng): ExpandedDistrict {
       placed++;
     }
   }
+
+  if (def.obstacles) solids.push(...generateObstacles(def, def.obstacles, rng.fork('obstacles')));
 
   const t = tuning.chamber;
   rails.forEach((rail) => {

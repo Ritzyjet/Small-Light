@@ -6,7 +6,8 @@
 
 export type Vec3 = [x: number, y: number, z: number];
 
-export type SolidMaterial = 'rock' | 'metal' | 'dark';
+/** `beacon`: faintly glowing (flight rings), so a line reads from far away. */
+export type SolidMaterial = 'rock' | 'metal' | 'dark' | 'beacon';
 
 /** A static solid box. Solids are both visible and collidable. */
 export interface SolidDef {
@@ -43,6 +44,54 @@ export interface ScatterDef {
   /** Keep this half-width clear around x = clearLaneX (a landing and glide runway). */
   clearLaneX: number;
   clearLaneHalfWidth: number;
+}
+
+/**
+ * A flyable line through the obstacle field (playtest note 3). Its corridor is kept clear of every
+ * generated obstacle; rings mark it. Easy lines are wide; tight lines are flanked to make the player weave.
+ */
+export interface FlightLineDef {
+  label: string;
+  kind: 'easy' | 'tight';
+  /** Waypoints the line passes through (absolute). Rings are centered on this path. */
+  path: Vec3[];
+  /** Horizontal half-width kept clear of generated obstacles around the path. */
+  clearance: number;
+  ringRadius: number;
+  ringTube: number;
+  /** Distance between rings along the path (the first sits half a spacing in). */
+  ringSpacing: number;
+  /** Tight lines: what flanks the corridor, placed every `flankSpacing` on alternating sides. */
+  flank?: { kind: 'pillars' | 'cables'; spacing: number; width: [min: number, max: number] };
+}
+
+/** Seeded obstacle field for flying around (playtest note 3). Everything here collides. */
+export interface ObstacleFieldDef {
+  /** Region on x/z; min y is where columns start (below the floor), max y is the cable ceiling. */
+  min: Vec3;
+  max: Vec3;
+  /** Tall free-standing pillars. */
+  pillars: { count: number; width: [min: number, max: number]; height: [min: number, max: number] };
+  /** Free-standing ribs (thin slabs) at random yaw. */
+  fins: { count: number; thickness: number; length: [min: number, max: number]; height: [min: number, max: number] };
+  /** Dense pillar groups to weave through; neighbors are joined by cross-beams. */
+  clusters: {
+    count: number;
+    radius: number;
+    pillars: [min: number, max: number];
+    width: [min: number, max: number];
+    height: [min: number, max: number];
+    /** Minimum free gap between pillars in a cluster. */
+    minGap: number;
+    beamChance: number;
+    beamThickness: number;
+  };
+  /** Cables hanging from the ceiling (lost in fog above). */
+  cables: { count: number; thickness: number; bottom: [min: number, max: number] };
+  /** Horizontal clearance kept around the rail loop and updraft columns. */
+  railClearance: number;
+  updraftClearance: number;
+  lines: FlightLineDef[];
 }
 
 /** Updraft column (GDD 4, Lift sources). */
@@ -90,16 +139,17 @@ export interface TeleportDef {
   label: string;
   position: Vec3;
   yawDeg: number;
+  /** Start in a cruise glide (a start point in mid-air). */
+  glide?: boolean;
 }
 
+/** Lights and fog are global (tuning.lighting); a palette colors the district's own surfaces. */
 export interface PaletteDef {
-  fog: number;
-  sky: number;
-  ground: number;
-  rim: number;
   rock: number;
   metal: number;
   dark: number;
+  /** Flight rings. */
+  beacon: number;
   /** HDR color for glowing bands (values above 1 bloom). */
   glow: Vec3;
   /** HDR color for vents and updraft motes. */
@@ -116,9 +166,13 @@ export interface DistrictDef {
   /** Leaving this box triggers the soft catch. */
   bounds: { min: Vec3; max: Vec3 };
   solids: SolidDef[];
+  /** Thin glowing strips that outline important edges (cliff lips, chasm sides). Visual only. */
+  glowEdges: Array<{ center: Vec3; size: Vec3 }>;
   ribs: RibRowDef[];
   scatter: ScatterDef[];
   updrafts: UpdraftDef[];
+  /** Optional seeded obstacle field. */
+  obstacles?: ObstacleFieldDef;
   rails: RailLoopDef[];
   landmarks: LandmarkDef[];
   teleports: TeleportDef[];

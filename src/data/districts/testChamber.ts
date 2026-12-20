@@ -10,6 +10,8 @@ import { defineDistrict } from '../../world/district';
  * - Five updraft vents; the first, at the cliff foot, can lift a glider back above the cliff top.
  * - An elevated rail loop at 35 m with one train, crossing the chasm on its beam.
  * - Steps and two ramps on the cliff top to test step-up and the slope limit.
+ * - A seeded obstacle field: pillars, fins, weave clusters with beams, hanging cables, and four
+ *   flight lines marked by rings (two easy, two tight). See ObstacleFieldDef.
  */
 
 const CLIFF_TOP = 320;
@@ -19,13 +21,10 @@ export const testChamber = defineDistrict({
   id: 'test-chamber',
   name: 'Test chamber',
   palette: {
-    fog: 0x0d0f18,
-    sky: 0x4a5888,
-    ground: 0x0c0d14,
-    rim: 0x5fe3ff,
-    rock: 0x1b1c24,
-    metal: 0x262a36,
-    dark: 0x121319,
+    rock: 0x2a2d3a,
+    metal: 0x353a4a,
+    dark: 0x1e2130,
+    beacon: 0x6fb8d8,
     glow: [0.25, 1.6, 2.0],
     heat: [2.2, 1.2, 0.45],
   },
@@ -59,6 +58,13 @@ export const testChamber = defineDistrict({
     { center: [120, CLIFF_TOP + 7.7, 150], size: [8, 1, 20], rotationDeg: [55, 0, 0], material: 'rock' },
   ],
 
+  glowEdges: [
+    // The cliff lip, and the two lips of the chasm.
+    { center: [0, CLIFF_TOP + 0.1, -99.6], size: [300, 0.2, 0.8] },
+    { center: [0, 0.1, -3199.6], size: [3000, 0.2, 0.8] },
+    { center: [0, 0.1, -3600.4], size: [3000, 0.2, 0.8] },
+  ],
+
   ribs: [
     { from: [-1500, 0, 400], to: [-1500, 0, -6400], spacing: 220, width: 24, depth: 40, height: 2000, inward: [1, 0, 0], bandChance: 0.35 },
     { from: [1500, 0, 400], to: [1500, 0, -6400], spacing: 220, width: 24, depth: 40, height: 2000, inward: [-1, 0, 0], bandChance: 0.35 },
@@ -78,6 +84,61 @@ export const testChamber = defineDistrict({
     { base: [-380, 0, -4300], radius: 50, height: 300, speed: 9 },
     { base: [-650, 0, -5500], radius: 60, height: 420, speed: 14 },
   ],
+
+  obstacles: {
+    min: [-1420, -400, -6400],
+    max: [1420, 1400, -600],
+    pillars: { count: 70, width: [8, 30], height: [150, 1100] },
+    fins: { count: 30, thickness: 6, length: [30, 110], height: [180, 750] },
+    clusters: { count: 9, radius: 75, pillars: [6, 10], width: [5, 12], height: [120, 520], minGap: 12, beamChance: 0.6, beamThickness: 3 },
+    cables: { count: 140, thickness: 1.4, bottom: [120, 700] },
+    railClearance: 40,
+    updraftClearance: 35,
+    lines: [
+      {
+        // Straight off the cliff on the cruise glide slope (15:1), wide rings, wide corridor.
+        label: 'Long glide',
+        kind: 'easy',
+        path: [[0, 300, -400], [0, 213, -1700], [0, 107, -3300], [0, 33, -4400]],
+        clearance: 70,
+        ringRadius: 32,
+        ringTube: 3,
+        ringSpacing: 500,
+      },
+      {
+        // A sweeping left arc past two updrafts and over the chasm.
+        label: 'West arc',
+        kind: 'easy',
+        path: [[-120, 280, -800], [-380, 230, -1250], [-720, 200, -2000], [-760, 170, -2900], [-560, 140, -3900], [-300, 110, -4900]],
+        clearance: 55,
+        ringRadius: 26,
+        ringTube: 2.5,
+        ringSpacing: 450,
+      },
+      {
+        // A slalom between flanking pillars inside the rail loop: small rings, 16 m corridor.
+        label: 'Pillar slalom',
+        kind: 'tight',
+        path: [[280, 240, -900], [420, 215, -1150], [300, 190, -1400], [440, 165, -1650], [320, 140, -1900], [430, 115, -2150]],
+        clearance: 16,
+        ringRadius: 11,
+        ringTube: 1.5,
+        ringSpacing: 140,
+        flank: { kind: 'pillars', spacing: 45, width: [6, 14] },
+      },
+      {
+        // A curtain of hanging cables on the far side of the chasm.
+        label: 'Cable curtain',
+        kind: 'tight',
+        path: [[320, 190, -3400], [220, 160, -3900], [360, 130, -4400], [220, 100, -4900]],
+        clearance: 14,
+        ringRadius: 10,
+        ringTube: 1.5,
+        ringSpacing: 160,
+        flank: { kind: 'cables', spacing: 22, width: [1.2, 2.5] },
+      },
+    ],
+  },
 
   rails: [
     {
@@ -102,6 +163,8 @@ export const testChamber = defineDistrict({
     { label: 'Cliff foot updraft', position: [40, 0, -330], yawDeg: 0 },
     { label: 'Under the rail', position: [760, 0, -2000], yawDeg: 90 },
     { label: 'Chasm edge', position: [0, 0, -3170], yawDeg: 0 },
+    { label: 'Slalom start', position: [280, 250, -820], yawDeg: 0, glide: true },
+    { label: 'Cable curtain start', position: [330, 200, -3330], yawDeg: 0, glide: true },
     { label: 'Far floor', position: [0, 0, -5000], yawDeg: 0 },
   ],
 });

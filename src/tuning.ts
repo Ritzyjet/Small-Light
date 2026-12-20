@@ -18,15 +18,16 @@ export const tuning = {
   },
 
   grounded: {
-    walkSpeed: 3.0,
-    /** SHOULD: hold Shift. */
-    strideSpeed: 4.5,
+    /** Playtest: raised from the GDD's 3.0 (D33). */
+    walkSpeed: 4.5,
+    /** SHOULD: hold Shift. Playtest: raised from 4.5. */
+    strideSpeed: 7,
     gravity: 9.8,
     jumpHeight: 1.0,
     stepUp: 0.4,
     slopeLimitDeg: 50,
     /** Horizontal acceleration toward the target walk velocity. Deliberate, not twitchy. */
-    acceleration: 20,
+    acceleration: 28,
     /** Feet stick to ground this far below (stairs down, slope changes). */
     snapDistance: 0.3,
     /** How far past the capsule edge the step-up looks for a step top. */
@@ -36,20 +37,28 @@ export const tuning = {
   },
 
   falling: {
-    terminalSpeed: 70,
+    /** Playtest: raised from the GDD's 70 so the fastest glide stays below it. */
+    terminalSpeed: 80,
     /** Horizontal air control acceleration. */
     airControl: 4,
   },
 
   glide: {
     unfurlTime: 0.4,
+    /** The no-stall line (unchanged). */
     minSpeed: 14,
-    maxSpeed: 60,
-    cruiseSpeed: 18,
-    /** At cruise speed; 18 / 1.2 gives a glide ratio of 15:1. */
-    cruiseSinkRate: 1.2,
+    /** Playtest (D33): faster glide overall; GDD had 60 / 18 / 1.2 / 0.7. */
+    maxSpeed: 75,
+    cruiseSpeed: 24,
+    /** At cruise speed; 24 / 1.6 keeps the GDD's 15:1 glide ratio. */
+    cruiseSinkRate: 1.6,
     /** Height gain on pull-up ≈ efficiency × (v² − cruise²) / (2g). */
-    pullUpEfficiency: 0.7,
+    pullUpEfficiency: 0.85,
+    /** Steep dives pull harder than gravity alone (the sail tucks): multiplier on g·sinγ... */
+    diveBoost: 1.6,
+    /** ...fading in between these dive angles, so trim and shallow glides are unchanged. */
+    diveBoostStartDeg: 12,
+    diveBoostFullDeg: 45,
     bankLimitDeg: 60,
     /** D2: unfurling above maxSpeed bleeds down to it over this long. */
     overspeedBleedTime: 1.0,
@@ -59,8 +68,8 @@ export const tuning = {
     minimumAirspeed: 4,
     maxDivePitchDeg: -70,
     maxClimbPitchDeg: 45,
-    pitchRateDeg: 90,
-    bankRateDeg: 120,
+    pitchRateDeg: 140,
+    bankRateDeg: 160,
     /** Radians of heading per radian of mouse look. */
     mouseYawGain: 1,
     /** Radians of held pitch per radian of mouse look. */
@@ -139,7 +148,11 @@ export const tuning = {
   camera: {
     fov: 70,
     /** FOV rises with fall/flight speed (disabled by reduce motion). */
-    fovMaxAtSpeed: 85,
+    fovMaxAtSpeed: 98,
+    /** Extra FOV while climbing hard out of a dive (the slingshot), per m/s of climb rate... */
+    climbFovPerMs: 0.25,
+    /** ...up to this much. */
+    climbFovMax: 8,
     near: 0.3,
     far: 30000,
     orbitDistance: 4.5,
@@ -161,7 +174,7 @@ export const tuning = {
     minDistance: 0.6,
     /** Extra orbit distance at terminal fall speed. */
     fallExtraDistance: 3,
-    fovResponse: 3,
+    fovResponse: 4,
     vistaDriftSpeed: 2,
     vistaReturnSpeed: 30,
     edgeCheckInterval: 0.5,
@@ -212,6 +225,8 @@ export const tuning = {
     carGap: 2,
     carHeight: 5,
     carWidth: 5,
+    /** Emissive color of the cars (hex). */
+    emissive: 0x5a4024,
   },
 
   capsule: {
@@ -225,6 +240,47 @@ export const tuning = {
     beamWidth: 3,
     beamHeight: 2,
     pylonSize: 4,
+    /** Obstacle field (playtest note 3); layout lives in the district data. */
+    ringSegments: 24,
+    /** Ring segments overlap a little so the ring reads as closed. */
+    ringSegmentOverlap: 1.08,
+    /** Rings whose bottom would sit lower than this above y = 0 are skipped. */
+    ringFloorClearance: 4,
+    /** Flank obstacles sit this much farther out at random. */
+    flankJitter: 4,
+    /** Minimum gap between flank obstacles. */
+    flankGap: 4,
+    /** A line's own flanks may sit this much inside its corridor where the path bends. */
+    flankTolerance: 2,
+    /** Flank pillars rise this far above the path. */
+    flankPillarRise: [60, 220] as Range,
+    /** Flank cables hang this far below the path. */
+    flankCableBelow: [40, 120] as Range,
+    /** Minimum gap between loose obstacles. */
+    looseGap: 20,
+    /** Cluster cross-beams sit at least this high. */
+    beamMinHeight: 30,
+    /** Placement attempts per wanted obstacle before giving up. */
+    placementAttempts: 12,
+    /** Emissive strength of ring (beacon) surfaces. */
+    beaconGlow: 0.9,
+    /** Brightness of edge strips (cliff lip, chasm sides) relative to rib bands. */
+    edgeGlow: 0.3,
+  },
+
+  /** Speed streaks around the camera (playtest note 2); off with reduce motion. */
+  streaks: {
+    count: 140,
+    /** Visible from this speed... */
+    fromSpeed: 32,
+    /** ...fully at this speed. */
+    fullSpeed: 65,
+    /** Streak tube radius range around the view axis, and depth range ahead. */
+    radius: [3, 14] as Range,
+    depth: 60,
+    /** Streak length per m/s of speed. */
+    lengthPerSpeed: 0.1,
+    opacity: 0.25,
   },
 
   avatar: {
@@ -312,6 +368,26 @@ export const tuning = {
     roomToneDb: -40,
     /** No more than one swell per this many seconds, never overlapping. */
     minSwellInterval: 180,
+    /** Procedural wind (playtest note 2): filtered noise that follows airspeed. */
+    wind: {
+      /** Loudness (linear gain) at rest and at max glide speed. */
+      gainIdle: 0,
+      gainMax: 0.5,
+      /** Gain curve exponent on speed fraction (higher = quiet until fast). */
+      gainCurve: 1.6,
+      /** Band-pass center frequency (Hz) at rest and at max speed: the rush rises in pitch. */
+      freqLow: 250,
+      freqHigh: 1800,
+      q: 0.8,
+      /** A low swell under the climb: gain per m/s of climb rate, capped. */
+      liftGainPerMs: 0.02,
+      liftGainMax: 0.35,
+      liftFreq: 140,
+      /** Smoothing rate for all wind parameters (higher = snappier). */
+      response: 6,
+      /** Speed below which on-foot wind is silent. */
+      footSilentBelow: 6,
+    },
   },
 
   // ───────────────────────── Experience arc and targets (§2, §13, §14) ─────────────────────────
@@ -361,9 +437,38 @@ export const tuning = {
 
   fog: {
     enabled: true,
-    color: 0x0d0f18,
-    /** FogExp2 density; 0.00012 leaves about 40% visibility at 8 km. */
-    density: 0.00012,
+    /** FogExp2 density; 0.00008 leaves about 66% visibility at 8 km. Color: lighting.fogColor. */
+    density: 0.00008,
+  },
+
+  /**
+   * Visibility floor (playtest note 1): dim but clearly readable dormant spaces.
+   * Colors are hex. All values apply live.
+   */
+  lighting: {
+    ambientIntensity: 0.55,
+    ambientColor: 0x5a6a90,
+    hemisphereIntensity: 1.4,
+    skyColor: 0x7088c0,
+    groundColor: 0x1a1d2a,
+    /** One directional key light from the far end of the chamber. */
+    keyIntensity: 0.9,
+    keyColor: 0x9fd6ff,
+    /** Fresnel rim on big forms: strength, sharpness, color. */
+    rimStrength: 0.4,
+    rimPower: 3.5,
+    rimColor: 0x7fa6e0,
+    /** Distant fog tints toward dark blue rather than black. */
+    fogColor: 0x1c2640,
+    /** A soft warm light that follows the wanderer. */
+    playerLight: {
+      intensity: 60,
+      distance: 70,
+      decay: 1.6,
+      /** Above the feet; high enough not to blow out the sail and hood. */
+      height: 7,
+      color: 0xffd6a0,
+    },
   },
 
   bloom: {
