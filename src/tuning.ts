@@ -359,6 +359,14 @@ export const tuning = {
     emissive: 0x5a4024,
   },
 
+  /** D49: pendulum weights and circling barges (layout in the district data). Colors are hex / HDR. */
+  movers: {
+    emissive: 0x3a2c1c,
+    baseColor: 0x5a6478,
+    litColor: [1.6, 1.25, 0.8] as [number, number, number],
+    cableColor: 0x4a5266,
+  },
+
   capsule: {
     radius: 0.35,
   },

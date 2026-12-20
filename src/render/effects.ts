@@ -154,8 +154,8 @@ export class SpeedStreaks {
 /**
  * The aim mote (D47): where the rope would tie on, shown in the world, not on the screen. A small
  * warm ring and dot of hemp-colored light on the surface under the view's center, only while
- * something is in reach. It sits on the surface, so scenery in front hides it, and it keeps about
- * the same size on screen whatever the distance. No screen-space crosshair: the no-HUD rule holds.
+ * something is in reach. It lies flat on that surface and keeps about the same size on screen
+ * whatever the distance. No screen-space crosshair: the no-HUD rule holds.
  */
 export class AimMote {
   private readonly group = new Group();
@@ -169,14 +169,17 @@ export class AimMote {
   constructor(scene: Scene) {
     const a = tuning.aim;
     const color = new Color(...a.color);
-    this.material = new MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, fog: false });
+    // It is always the first surface along the view ray, so nothing solid stands in front of it except
+    // the wanderer, who sits at the center of the view on foot: draw it over everything.
+    this.material = new MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, depthTest: false, fog: false });
     this.dotMaterial = this.material.clone();
     const ring = new Mesh(new RingGeometry(a.ringInner, 1, 32), this.material);
     const dot = new Mesh(new CircleGeometry(a.dotRadius, 16), this.dotMaterial);
     this.group.add(ring, dot);
     this.group.userData.noRebase = true;
     this.group.visible = false;
-    this.group.renderOrder = 2;
+    this.group.renderOrder = 10;
+    for (const c of this.group.children) c.renderOrder = 10;
     scene.add(this.group);
   }
 

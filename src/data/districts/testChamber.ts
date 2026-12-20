@@ -1,4 +1,5 @@
 import { defineDistrict } from '../../world/district';
+import type { SolidDef, Vec3 } from '../../world/district';
 
 /**
  * M1 movement toy (GDD 14): one huge, empty test chamber.
@@ -12,10 +13,33 @@ import { defineDistrict } from '../../world/district';
  * - Steps and two ramps on the cliff top to test step-up and the slope limit.
  * - A seeded obstacle field: pillars, fins, weave clusters with beams, hanging cables, and four
  *   flight lines marked by rings (two easy, two tight). See ObstacleFieldDef.
+ * - Playtest 2 (D49): a 1500 m spire with a spiral of balconies and its own updraft, two girders
+ *   spanning wall to wall, three pendulum weights swinging out of the fog, and barges circling an
+ *   updraft and the spire.
  */
 
 const CLIFF_TOP = 320;
 const FLOOR_THICKNESS = 200;
+
+/** The spire: a 120 m square tower 1500 m tall, west of the long glide. */
+const SPIRE = { x: -330, z: -2300, half: 60, height: 1500 };
+/** Balconies every this many meters, stepping round the faces (N, E, S, W) as they rise. */
+const BALCONY_STEP = 150;
+const BALCONY_DEPTH = 24;
+
+const SPIRE_FACES: Array<[dx: number, dz: number]> = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const balconies: SolidDef[] = [];
+const balconyLips: Array<{ center: Vec3; size: Vec3 }> = [];
+for (let i = 1; i * BALCONY_STEP < SPIRE.height; i++) {
+  const [dx, dz] = SPIRE_FACES[(i - 1) % 4]!;
+  const out = SPIRE.half + BALCONY_DEPTH / 2;
+  const y = i * BALCONY_STEP;
+  const width = SPIRE.half * 2;
+  const size: Vec3 = dx !== 0 ? [BALCONY_DEPTH, 4, width] : [width, 4, BALCONY_DEPTH];
+  balconies.push({ center: [SPIRE.x + dx * out, y - 2, SPIRE.z + dz * out], size, material: 'dark' });
+  const lip = SPIRE.half + BALCONY_DEPTH - 0.4;
+  balconyLips.push({ center: [SPIRE.x + dx * lip, y + 0.1, SPIRE.z + dz * lip], size: dx !== 0 ? [0.8, 0.2, width] : [width, 0.2, 0.8] });
+}
 
 export const testChamber = defineDistrict({
   id: 'test-chamber',
@@ -56,6 +80,13 @@ export const testChamber = defineDistrict({
     // Ramps: 30° (walkable) and 55° (too steep), rising toward -z.
     { center: [100, CLIFF_TOP + 4.9, 150], size: [8, 1, 20], rotationDeg: [30, 0, 0], material: 'rock' },
     { center: [120, CLIFF_TOP + 7.7, 150], size: [8, 1, 20], rotationDeg: [55, 0, 0], material: 'rock' },
+
+    // The spire and its balconies (D49).
+    { center: [SPIRE.x, SPIRE.height / 2 - 10, SPIRE.z], size: [SPIRE.half * 2, SPIRE.height + 20, SPIRE.half * 2], material: 'metal' },
+    ...balconies,
+    // Two girders spanning the chamber wall to wall, high over the floor.
+    { center: [0, 700, -1100], size: [3000, 40, 30], material: 'metal' },
+    { center: [0, 850, -4900], size: [3000, 50, 36], material: 'dark' },
   ],
 
   glowEdges: [
@@ -63,6 +94,12 @@ export const testChamber = defineDistrict({
     { center: [0, CLIFF_TOP + 0.1, -99.6], size: [300, 0.2, 0.8] },
     { center: [0, 0.1, -3199.6], size: [3000, 0.2, 0.8] },
     { center: [0, 0.1, -3600.4], size: [3000, 0.2, 0.8] },
+    // Balcony lips on the spire, and the top edges of the girders.
+    ...balconyLips,
+    { center: [0, 720.1, -1114.6], size: [3000, 0.2, 0.8] },
+    { center: [0, 720.1, -1085.4], size: [3000, 0.2, 0.8] },
+    { center: [0, 875.1, -4917.6], size: [3000, 0.2, 0.8] },
+    { center: [0, 875.1, -4882.4], size: [3000, 0.2, 0.8] },
   ],
 
   ribs: [
@@ -79,11 +116,13 @@ export const testChamber = defineDistrict({
   updrafts: [
     // Playtest 2 (D44): far stronger and taller columns. The cliff-foot one lifts a glider
     // high above the cliff top.
-    { base: [0, 0, -260], radius: 55, height: 1100, speed: 24 },
-    { base: [-520, 0, -1550], radius: 50, height: 900, speed: 22 },
-    { base: [560, 0, -2500], radius: 50, height: 1000, speed: 24 },
-    { base: [-380, 0, -4300], radius: 50, height: 950, speed: 22 },
-    { base: [-650, 0, -5500], radius: 60, height: 1300, speed: 28 },
+    { base: [0, 0, -260], radius: 80, height: 1100, speed: 24 },
+    { base: [-520, 0, -1550], radius: 70, height: 900, speed: 22 },
+    { base: [560, 0, -2500], radius: 70, height: 1000, speed: 24 },
+    { base: [-380, 0, -4300], radius: 70, height: 950, speed: 22 },
+    { base: [-650, 0, -5500], radius: 85, height: 1300, speed: 28 },
+    // Beside the spire's northwest corner, all the way up.
+    { base: [-470, 0, -2140], radius: 45, height: 1500, speed: 26 },
   ],
 
   obstacles: {
@@ -95,6 +134,7 @@ export const testChamber = defineDistrict({
     cables: { count: 140, thickness: 1.4, bottom: [120, 700] },
     railClearance: 40,
     updraftClearance: 35,
+    keepClear: [[SPIRE.x, SPIRE.z, SPIRE.half * Math.SQRT2 + BALCONY_DEPTH + 20]],
     lines: [
       {
         // Straight off the cliff on the cruise glide slope (15:1), wide rings, wide corridor.
@@ -171,6 +211,16 @@ export const testChamber = defineDistrict({
     },
   ],
 
+  movers: [
+    // Pendulum weights on cables from the lost ceiling: one over the chasm, one far west, one east.
+    { kind: 'pendulum', id: 'pendulum-chasm', pivot: [0, 1780, -3400], length: 1150, amplitudeDeg: 24, swingYawDeg: 90, phase: 0, size: [36, 60, 36] },
+    { kind: 'pendulum', id: 'pendulum-far', pivot: [-700, 1780, -5900], length: 1000, amplitudeDeg: 28, swingYawDeg: 90, phase: 0.5, size: [30, 50, 30] },
+    { kind: 'pendulum', id: 'pendulum-east', pivot: [700, 1780, -1700], length: 1050, amplitudeDeg: 25, swingYawDeg: 0, phase: 0.25, size: [32, 56, 32] },
+    // Barges circling the east updraft, and higher up round the spire.
+    { kind: 'orbit', id: 'barges-vent', center: [560, 560, -2500], radius: 220, speed: 22, count: 3, bob: 15, bobPeriod: 22, size: [24, 8, 60] },
+    { kind: 'orbit', id: 'barges-spire', center: [SPIRE.x, 1150, SPIRE.z], radius: 190, speed: 18, count: 2, bob: 10, bobPeriod: 30, size: [20, 6, 48] },
+  ],
+
   landmarks: [
     // A faint turning ring far beyond the north wall (stand-in for the Prism Rotor).
     { kind: 'ring', center: [0, 2900, -15000], radius: 1600, tube: 60, tiltDeg: 12, spinRate: 0.6, color: [0.32, 0.36, 0.48] },
@@ -186,5 +236,10 @@ export const testChamber = defineDistrict({
     { label: 'Slalom start', position: [280, 250, -820], yawDeg: 0, glide: true },
     { label: 'Cable curtain start', position: [330, 200, -3330], yawDeg: 0, glide: true },
     { label: 'Far floor', position: [0, 0, -5000], yawDeg: 0 },
+    { label: 'Spire foot (climb)', position: [SPIRE.x + SPIRE.half + 2, 0, SPIRE.z], yawDeg: 90 },
+    { label: 'Spire, first balcony', position: [SPIRE.x, BALCONY_STEP, SPIRE.z - SPIRE.half - BALCONY_DEPTH / 2], yawDeg: 0 },
+    { label: 'Beside the chasm pendulum', position: [-300, 750, -3250], yawDeg: -90, glide: true },
+    { label: 'Under the barges', position: [560, 400, -2150], yawDeg: 180, glide: true },
+    { label: 'Along the girder', position: [-1200, 690, -1084], yawDeg: -90, glide: true },
   ],
 });

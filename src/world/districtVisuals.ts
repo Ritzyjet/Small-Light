@@ -7,6 +7,8 @@ import {
   Color,
   CylinderGeometry,
   InstancedMesh,
+  LineBasicMaterial,
+  LineSegments,
   MathUtils,
   Matrix4,
   Mesh,
@@ -116,6 +118,8 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
 
   const train = buildTrainVisual(physics);
   scene.add(train.mesh);
+  const movers = buildMoverVisual(physics, origin);
+  if (movers) scene.add(movers.mesh, movers.cables);
 
   // Far landmarks: impostor shells, pre-hazed, unaffected by scene fog so they read from far away.
   const landmarks: Array<{ mesh: Mesh; spin: number }> = [];
@@ -131,6 +135,7 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
     update(dt, time, highlight) {
       motes.update(dt);
       train.update(time, highlight);
+      movers?.update(time, highlight);
       for (const l of landmarks) l.mesh.rotation.z += l.spin * dt;
     },
   };
@@ -249,6 +254,66 @@ function buildTrainVisual(physics: DistrictPhysics) {
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    },
+  };
+}
+
+/** Pendulum weights and circling barges (D49): one instanced mesh, plus the pendulum cables. */
+function buildMoverVisual(physics: DistrictPhysics, origin: FloatingOrigin) {
+  const movers = physics.movers;
+  if (movers.length === 0) return null;
+  const mv = tuning.movers;
+  const material = applyRim(new MeshStandardMaterial({ color: 0xffffff, emissive: mv.emissive, roughness: 0.7, metalness: 0.45 }));
+  const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), material, movers.length);
+  mesh.frustumCulled = false;
+  mesh.userData.noRebase = true;
+  const pendulums = movers.filter((m) => m.def.kind === 'pendulum');
+  const cablePositions = new Float32Array(Math.max(1, pendulums.length) * 6);
+  const cableGeometry = new BufferGeometry();
+  cableGeometry.setAttribute('position', new BufferAttribute(cablePositions, 3));
+  const cables = new LineSegments(cableGeometry, new LineBasicMaterial({ color: mv.cableColor }));
+  cables.frustumCulled = false;
+  cables.userData.noRebase = true;
+
+  const m = new Matrix4();
+  const q = new Quaternion();
+  const p = new Vector3();
+  const axis = new Vector3();
+  const scale = new Vector3();
+  const up = new Vector3(0, 1, 0);
+  const fwd = new Vector3(0, 0, 1);
+  const base = new Color(mv.baseColor);
+  const lit = new Color(...mv.litColor);
+  const c = new Color();
+  return {
+    mesh,
+    cables,
+    update(time: number, highlight: string | null) {
+      let k = 0;
+      movers.forEach((mover, i) => {
+        mover.center(p).sub(origin.offset);
+        mover.heading(axis);
+        // Weights stand along their cable (local y); barges lie along their path (local z).
+        q.setFromUnitVectors(mover.def.kind === 'pendulum' ? up : fwd, axis);
+        scale.set(...mover.def.size);
+        mesh.setMatrixAt(i, m.compose(p, q, scale));
+        const shimmer = mover.id === highlight ? 0.35 + 0.35 * Math.sin(time * Math.PI * 2 * tuning.grapple.shimmerRate) : 0;
+        mesh.setColorAt(i, c.copy(base).lerp(lit, Math.max(0, shimmer)));
+        if (mover.def.kind === 'pendulum') {
+          const pivot = mover.def.pivot;
+          cablePositions[k * 6] = pivot[0] - origin.offset.x;
+          cablePositions[k * 6 + 1] = pivot[1] - origin.offset.y;
+          cablePositions[k * 6 + 2] = pivot[2] - origin.offset.z;
+          mover.getPoint(p);
+          cablePositions[k * 6 + 3] = p.x;
+          cablePositions[k * 6 + 4] = p.y;
+          cablePositions[k * 6 + 5] = p.z;
+          k++;
+        }
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      cableGeometry.attributes.position!.needsUpdate = true;
     },
   };
 }

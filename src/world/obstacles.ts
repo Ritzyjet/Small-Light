@@ -158,6 +158,7 @@ export function generateObstacles(def: DistrictDef, field: ObstacleFieldDef, rng
     if (x - r < field.min[0] || x + r > field.max[0] || z - r < field.min[2] || z + r > field.max[2]) return false;
     if (railDistance(def, x, z) < r + field.railClearance) return false;
     if (updraftDistance(def, x, z) < r + field.updraftClearance) return false;
+    for (const [kx, kz, kr] of field.keepClear ?? []) if (Math.hypot(x - kx, z - kz) < r + kr) return false;
     for (const line of field.lines) {
       if (lineDistance(line, x, z) < line.clearance + r - (line === ownLine ? t.flankTolerance : 0)) return false;
     }

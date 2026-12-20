@@ -91,8 +91,45 @@ export interface ObstacleFieldDef {
   /** Horizontal clearance kept around the rail loop and updraft columns. */
   railClearance: number;
   updraftClearance: number;
+  /** Footprints (x, z, radius) kept clear of generated obstacles: big authored structures. */
+  keepClear?: Array<[x: number, z: number, radius: number]>;
   lines: FlightLineDef[];
 }
+
+/** A pendulum weight swinging on a cable out of the fog (D49). */
+export interface PendulumDef {
+  kind: 'pendulum';
+  id: string;
+  pivot: Vec3;
+  /** Cable length, pivot to the weight's center. */
+  length: number;
+  amplitudeDeg: number;
+  /** Compass direction of the swing: 0 swings along z, 90 along x. */
+  swingYawDeg: number;
+  /** Start of the swing, as a share of the period. */
+  phase: number;
+  /** Weight size: x, y (along the cable), z. */
+  size: Vec3;
+}
+
+/** Barges circling at height (D49). */
+export interface OrbitDef {
+  kind: 'orbit';
+  id: string;
+  center: Vec3;
+  radius: number;
+  /** Speed along the circle (m/s). */
+  speed: number;
+  /** Barges spread evenly around the circle. */
+  count: number;
+  /** Slow rise and fall (m) and its period (s). */
+  bob: number;
+  bobPeriod: number;
+  /** Barge size: x (across), y (height), z (along the path). */
+  size: Vec3;
+}
+
+export type MoverDef = PendulumDef | OrbitDef;
 
 /** Updraft column (GDD 4, Lift sources). */
 export interface UpdraftDef {
@@ -171,6 +208,8 @@ export interface DistrictDef {
   /** Optional seeded obstacle field. */
   obstacles?: ObstacleFieldDef;
   rails: RailLoopDef[];
+  /** Huge moving parts the rope can tie onto (D49). */
+  movers?: MoverDef[];
   landmarks: LandmarkDef[];
   teleports: TeleportDef[];
 }

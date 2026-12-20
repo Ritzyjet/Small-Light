@@ -8,6 +8,8 @@ import type { ExpandedDistrict } from './districtGeometry';
 import { RailLoop, Train } from './train';
 import type { Towable } from './train';
 import { UpdraftField } from './updrafts';
+import { buildMovers } from './movers';
+import type { Mover } from './movers';
 
 /**
  * Everything about a district that the simulation needs, with no rendering:
@@ -21,6 +23,7 @@ export interface DistrictPhysics {
   collision: CollisionWorld;
   updrafts: UpdraftField;
   trains: Train[];
+  movers: Mover[];
   towables: Towable[];
   boundsMin: Vector3;
   boundsMax: Vector3;
@@ -39,6 +42,7 @@ export function buildDistrictPhysics(def: DistrictDef, origin: FloatingOrigin, r
     const loop = new RailLoop(rail);
     rail.trains.forEach((t, i) => trains.push(new Train(`${rail.id}:${i}`, loop, t, origin)));
   }
+  const movers = buildMovers(def.movers ?? [], origin);
   return {
     def,
     expanded,
@@ -46,11 +50,13 @@ export function buildDistrictPhysics(def: DistrictDef, origin: FloatingOrigin, r
     collision,
     updrafts,
     trains,
-    towables: trains.flatMap((t) => t.cars),
+    movers,
+    towables: [...trains.flatMap((t) => t.cars), ...movers],
     boundsMin: new Vector3(...def.bounds.min),
     boundsMax: new Vector3(...def.bounds.max),
     fixedUpdate(dt: number) {
       for (const t of trains) t.fixedUpdate(dt);
+      for (const m of movers) m.fixedUpdate(dt);
     },
   };
 }

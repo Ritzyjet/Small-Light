@@ -6,8 +6,8 @@ import type { RailLoopDef, TrainDef } from './district';
 /** Something the grapple rope can hang from: a moving target (train car, later whales) or a static anchor. */
 export interface Towable {
   readonly id: string;
-  /** 'anchor' is a point on static geometry; 'whale' gets a longer attach limit (D3). */
-  readonly kind: 'train' | 'whale' | 'anchor';
+  /** 'anchor' is a point on static geometry; 'whale' gets a longer attach limit (D3); 'mover' is D49. */
+  readonly kind: 'train' | 'whale' | 'mover' | 'anchor';
   /** Rope attachment point, local coordinates. */
   getPoint(out: Vector3): Vector3;
   getVelocity(out: Vector3): Vector3;
