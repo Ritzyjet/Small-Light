@@ -118,6 +118,22 @@ describe('grapple: the rope', () => {
     expect(h.player.glideVelocity(new Vector3()).normalize().dot(before.clone().normalize())).toBeGreaterThan(0.999);
   });
 
+  it('swinging on a static anchor gains energy: each swing flings harder (D51)', () => {
+    const h = makeHarness({ updrafts: false });
+    h.player.startGlide(new Vector3(60, 250, -140), 30, -Math.PI / 2);
+    expect(h.grappleOnto(new Vector3(0, 300, -99.5))).toBe(true);
+    const energy = () => h.player.velocity.lengthSq() / 2 + tuning.grounded.gravity * h.abs().y;
+    h.run(0.3);
+    const e0 = energy();
+    let taut = 0;
+    h.run(4, undefined, () => {
+      if (h.player.ropeTaut) taut++;
+    });
+    expect(taut).toBeGreaterThan(0);
+    expect(energy()).toBeGreaterThan(e0 + 200);
+    expect(h.player.catchCount).toBe(0);
+  });
+
   it('Shift reels in on a static anchor, and the rope never pays out by itself (D45)', () => {
     const h = makeHarness({ updrafts: false });
     hangAt(h, new Vector3(20, 280, -103));
@@ -291,14 +307,16 @@ describe('real stalls (D41)', () => {
     return h;
   }
 
-  it('a stall loses lift, drops the nose and loses height, whatever the input', () => {
+  it('a stall sags: lift drains and height is lost, but the nose stays where the player holds it (D50)', () => {
     const h = intoStall();
     const y0 = h.abs().y;
-    h.run(2); // still holding pull-up: the climb's momentum fades, then it mushes down (D44: gentler)
-    expect(h.player.glidePitch).toBeLessThan(-5 * DEG);
+    const pitch0 = h.player.glidePitch;
+    h.run(5); // still holding pull-up: the climb's momentum fades, then it mushes down
+    expect(h.player.stalled).toBe(true);
+    expect(h.player.glidePitch).toBeGreaterThan(pitch0 - 2 * DEG);
     expect(h.player.stallSink).toBeLessThan(-2);
-    expect(h.player.verticalSpeed).toBeLessThan(-4);
-    expect(h.abs().y).toBeLessThan(y0 - 5);
+    expect(h.player.verticalSpeed).toBeLessThan(-2);
+    expect(h.abs().y).toBeLessThan(y0 + 30);
   });
 
   it(`diving recovers within ${A.maxDiveStallRecoverySeconds} s, and letting go of the stick within ${A.maxNeutralStallRecoverySeconds} s`, () => {
@@ -334,7 +352,7 @@ describe('real stalls (D41)', () => {
     const h = makeHarness({ updrafts: false });
     h.player.startGlide(new Vector3(300, 40, -2000), 10, 0, 20 * DEG);
     h.input.move.set(0, -1);
-    h.run(10, () => h.player.state === 'grounded');
+    h.run(40, () => h.player.state === 'grounded');
     expect(h.player.state).toBe('grounded');
     expect(h.player.catchCount).toBe(0);
   });

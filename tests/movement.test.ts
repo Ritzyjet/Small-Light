@@ -68,21 +68,25 @@ describe('M1 acceptance', () => {
     expect(Math.hypot(end.x - start.x, end.z - start.z)).toBeGreaterThanOrEqual(A.minCruiseGlideDistance);
   });
 
-  it('stalls are real but always recoverable (D41 replaces "no stalls"; details in grapple.test.ts)', () => {
-    // Holding full pull-up the whole time: it stalls, mushes, recovers, and never gets stuck.
+  it('stalls are real but never a trap (D41, D50; details in grapple.test.ts)', () => {
+    // Holding full pull-up: it stalls and mushes downward, never climbing on for free.
     const h = makeHarness({ updrafts: false });
     h.player.startGlide(new Vector3(0, 1500, -200), tuning.glide.cruiseSpeed, 0);
     h.input.move.set(0, -1);
-    let stalledFor = 0;
-    let longest = 0;
-    let stalls = 0;
-    h.run(60, undefined, () => {
-      if (h.player.stalled && stalledFor === 0) stalls++;
-      stalledFor = h.player.stalled ? stalledFor + h.dt : 0;
-      longest = Math.max(longest, stalledFor);
+    h.run(10, () => h.player.stalled);
+    expect(h.player.stalled).toBe(true);
+    const yStall = h.abs().y;
+    let highest = yStall;
+    h.run(30, undefined, () => {
+      highest = Math.max(highest, h.abs().y);
     });
-    expect(stalls).toBeGreaterThan(0);
-    expect(longest).toBeLessThan(A.maxNeutralStallRecoverySeconds + 2);
+    expect(highest).toBeLessThan(yStall + 30);
+    expect(h.abs().y).toBeLessThan(yStall - 50);
+    // Centering the stick flies out of it.
+    h.input.move.set(0, 0);
+    const steps = h.run(A.maxNeutralStallRecoverySeconds + 2, () => !h.player.stalled);
+    expect(h.player.stalled).toBe(false);
+    expect(steps * h.dt).toBeLessThan(A.maxNeutralStallRecoverySeconds);
     expect(h.player.state).toBe('gliding');
   });
 

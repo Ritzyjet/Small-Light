@@ -129,6 +129,12 @@ export class Player {
   onCatchTeleport: ((local: Vector3) => void) | null = null;
 
   tow: TowState | null = null;
+  /** The rope is at full length this step (drives the swing pump and the rope's hum). */
+  ropeTaut = false;
+  /** Event counters for sound: ropes thrown, ties made, lets go (bonus or not). */
+  shotsFired = 0;
+  ropeTies = 0;
+  ropeReleases = 0;
   shot: GrappleShot | null = null;
   private readonly anchor = new StaticAnchor();
   grappleCooldown = 0;
@@ -612,25 +618,21 @@ export class Player {
     let target = trim + this.mousePitch + (pitchCmd > 0 ? pitchCmd * (maxUp - trim) : pitchCmd * (trim - maxDown));
     target = MathUtils.clamp(target, maxDown, maxUp);
 
-    // A real stall (D41): too slow and the sail stops flying. The nose falls whatever the input
-    // (further when diving, less when still pulling up), lift drains away, and the wings wobble.
-    // It ends once diving has rebuilt the airspeed. No protection stops the player getting here.
+    // A stall (D41, D50): too slow and the sail stops carrying the wanderer. It never turns the
+    // glider for the player: the nose stays where it is held. Instead the sail sags: lift drains away
+    // (an extra sink), the drop feeds a little airspeed back, and the wings shudder. Holding the nose
+    // up keeps it mushing; letting the nose fall or diving flies out of it.
     if (!this.stalled && this.glideSpeed < gl.minSpeed) {
       this.stalled = true;
       this.stallTime = 0;
     } else if (this.stalled && this.glideSpeed >= gl.stallRecoverySpeed) {
       this.stalled = false;
     }
-    let pitchRate = gl.pitchRateDeg;
+    const pitchRate = gl.pitchRateDeg;
     if (this.stalled) {
       this.stallTime += dt;
-      const nose = pitchCmd > 0 ? gl.stallMushNoseDeg : pitchCmd < 0 ? gl.stallDiveNoseDeg : gl.stallNoseDeg;
-      target = nose * DEG;
-      pitchRate = gl.stallPitchRateDeg;
-      // Let go of any held mouse pitch, so recovering does not pull straight back into a stall.
-      this.mousePitch = MathUtils.lerp(this.mousePitch, 0, 1 - Math.exp(-dt * 4));
       this.stallSink = Math.max(-gl.stallMaxSink, this.stallSink - gl.stallLiftLoss * tuning.grounded.gravity * dt);
-      this.heading += Math.sin(this.stallTime * Math.PI * 2 * gl.stallWobbleHz * 0.5) * gl.stallYawWanderDeg * DEG * dt;
+      this.glideSpeed += gl.stallSpeedGain * tuning.grounded.gravity * dt;
     } else {
       this.stallSink *= Math.exp(-dt / gl.stallSinkRecoveryTime);
     }
@@ -947,6 +949,7 @@ export class Player {
     else dir.multiplyScalar(1 / dist);
     // Fly a little past the aim point, so a moving car can still be met.
     const start = hand.clone();
+    this.shotsFired++;
     this.shot = { start, dir, length: 0, maxLength: Math.min(tuning.grapple.range, dist + tuning.grapple.bodyAimAssist * 2), phase: 'out', tip: start.clone() };
   }
 
@@ -1019,6 +1022,7 @@ export class Player {
     }
     const dist = target.getPoint(this.tmp).distanceTo(this.hand(this.tmp2));
     this.tow = { target, time: 0, ropeLength: Math.max(dist, gr.minRopeLength) };
+    this.ropeTies++;
     this.shot = null;
     // Flight on the rope is a glide (D45): the sail opens, the same controls carry on.
     if (this.state !== 'gliding') {
@@ -1114,7 +1118,17 @@ export class Player {
     const gr = tuning.grapple;
     const out = ROPE_OUT.subVectors(this.hand(this.tmp2), point);
     const d = out.length();
-    if (d <= length || d < 1e-6) return;
+    this.ropeTaut = false;
+    if (d <= length - gr.tautSlack || d < 1e-6) return;
+    if (d <= length) {
+      // Within a hair of full length: taut, but nothing to pull back.
+      this.ropeTaut = true;
+      if (!moving) {
+        const speed = this.velocity.length();
+        if (speed > gr.ropeKeepMinSpeed) this.velocity.setLength(Math.min(gr.releaseSpeedCap, speed + gr.swingPump * dt));
+      }
+      return;
+    }
     out.multiplyScalar(1 / d);
     const v = this.velocity;
     const rel = v.dot(out) - pointVel.dot(out);
@@ -1127,6 +1141,12 @@ export class Player {
         const after = v.length();
         if (after > gr.ropeKeepMinSpeed) v.setLength(after + (before - after) * gr.ropeKeep);
       }
+    }
+    // D51: a taut swing round a static anchor picks up speed, so every swing flings harder.
+    this.ropeTaut = true;
+    if (!moving) {
+      const speed = v.length();
+      if (speed > gr.ropeKeepMinSpeed) v.setLength(Math.min(gr.releaseSpeedCap, speed + gr.swingPump * dt));
     }
     const excess = d - length - (moving ? gr.towStretch : 0);
     if (excess > 0) {
@@ -1154,6 +1174,8 @@ export class Player {
       v.y += vy * gr.slingshotFraction + gr.slingshotLift;
     }
     if (v.length() > gr.releaseSpeedCap) v.setLength(gr.releaseSpeedCap);
+    this.ropeReleases++;
+    this.ropeTaut = false;
     this.tow = null;
     this.shot = null;
     this.grappleCooldown = gr.cooldown;

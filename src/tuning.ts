@@ -81,23 +81,19 @@ export const tuning = {
     mousePitchGain: 1,
     /** Bank (radians) per radian/second of mouse yaw rate. */
     autoRollGain: 0.35,
-    /** D41: below minSpeed the sail stalls: lift is lost and the nose drops, whatever the input. */
+    /** D41, D50: below minSpeed the sail stalls. It sags rather than pitching: the nose stays put. */
     /** Lift lost in a stall, as a share of gravity, building up to stallMaxSink (m/s down). */
     stallLiftLoss: 0.35,
     stallMaxSink: 7,
-    /** Where the nose falls to in a stall: neutral, diving (W), and still pulling up (S: a slow mush). */
-    stallNoseDeg: -22,
-    stallDiveNoseDeg: -45,
-    stallMushNoseDeg: -10,
-    stallPitchRateDeg: 60,
+    /** The sag feeds airspeed back at this share of g, so a level or lowered nose flies out of it. */
+    stallSpeedGain: 0.3,
     /** The stall ends once airspeed is back above this. */
     stallRecoverySpeed: 16,
     /** After recovery, the lost lift comes back over this long. */
     stallSinkRecoveryTime: 0.25,
-    /** Wing-drop wobble while stalled (visual bank, degrees, and rate in Hz) and a small yaw wander. */
-    stallWobbleDeg: 5,
-    stallWobbleHz: 1.2,
-    stallYawWanderDeg: 0,
+    /** Shudder while stalled: visual bank only (degrees, Hz); it never steers. */
+    stallWobbleDeg: 6,
+    stallWobbleHz: 2.2,
     /** A wall impact that leaves less airspeed than this drops into a fall. */
     furlBelowSpeed: 6,
   },
@@ -198,9 +194,13 @@ export const tuning = {
     /** Shift reels the rope in at this speed (m/s); it never pays out. */
     reelSpeed: 18,
     /** Static anchors: going taut gives back this share of the speed the turn would cost... */
-    ropeKeep: 0.85,
+    ropeKeep: 0.95,
     /** ...when still moving faster than this after the turn (m/s). */
     ropeKeepMinSpeed: 2,
+    /** D51: while taut on a static anchor the swing gains this much speed per second (to releaseSpeedCap). */
+    swingPump: 7,
+    /** The rope counts as taut within this much of its full length (m). */
+    tautSlack: 0.3,
     /** No time limit on a static anchor (0 = none). */
     swingMaxAttachTime: 0,
 
@@ -531,6 +531,29 @@ export const tuning = {
       response: 6,
       /** Speed below which on-foot wind is silent. */
       footSilentBelow: 6,
+    },
+    /** D51: rope sounds. Gains are linear; frequencies Hz as [low, high]; durations s. */
+    rope: {
+      throwGain: 0.35,
+      throwDuration: 0.28,
+      throwFreq: [500, 2600] as Range,
+      tieGain: 0.55,
+      tieDuration: 0.16,
+      tieFreq: [55, 130] as Range,
+      creakGain: 0.18,
+      creakDuration: 0.09,
+      creakFreq: 1400,
+      creakQ: 6,
+      releaseGain: 0.18,
+      releaseDuration: 0.18,
+      releaseFreq: [170, 260] as Range,
+      humGain: 0.12,
+      /** Share of the hum heard at rest; the rest comes with speed. */
+      humFloor: 0.25,
+      humFreqLow: 180,
+      humFreqHigh: 520,
+      humQ: 9,
+      humResponse: 8,
     },
   },
 

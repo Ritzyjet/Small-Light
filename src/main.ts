@@ -16,6 +16,7 @@ import type { ViewInfo } from './player/player';
 import { PlayerCamera } from './player/playerCamera';
 import { AimMote, Gust, ScreenFade, SpeedStreaks } from './render/effects';
 import { Wind } from './audio/wind';
+import { RopeSounds } from './audio/rope';
 import { WorldLighting } from './render/lighting';
 import { PostChain } from './render/post';
 import { detectQuality, parseQuality, pixelRatioFor } from './render/quality';
@@ -191,6 +192,8 @@ async function main(): Promise<void> {
   const aimPoint = new Vector3();
   const aimNormal = new Vector3();
   let wind: Wind | null = null;
+  let rope: RopeSounds | null = null;
+  const heard = { shots: 0, ties: 0, releases: 0 };
 
   // Pause (GDD 12): Esc (leaving pointer lock) or Start opens the menu; the world stops while it is open.
   let started = false;
@@ -292,6 +295,15 @@ async function main(): Promise<void> {
       lighting.update(freeCamera ? null : interp);
       streaks.update(dt, rig.camera, freeCamera ? 0 : player.speed, !playerCamera.reduceMotion && player.airborne);
       wind?.update(dt, freeCamera ? 0 : player.speed, player.verticalSpeed, !freeCamera && player.airborne);
+      if (rope) {
+        if (player.shotsFired !== heard.shots) rope.throw();
+        if (player.ropeTies !== heard.ties) rope.tie();
+        if (player.ropeReleases !== heard.releases) rope.release();
+        rope.update(dt, player.tow !== null && player.ropeTaut, player.speed);
+      }
+      heard.shots = player.shotsFired;
+      heard.ties = player.ropeTies;
+      heard.releases = player.ropeReleases;
 
       // Persist the last safe ground (GDD 7), at most every couple of seconds.
       saveTimer += dt;
@@ -325,6 +337,7 @@ async function main(): Promise<void> {
   await showTitle(save !== null);
   // The title click is the user gesture that lets audio start.
   wind = new Wind(settings.masterVolume);
+  rope = new RopeSounds(wind.context, wind.output);
   if (debug) Object.assign((window as unknown as { __sl: object }).__sl, { wind, pauseMenu, setPaused });
   started = true;
   input.requestPointerLock();

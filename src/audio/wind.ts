@@ -74,6 +74,14 @@ export class Wind {
     this.liftGain.gain.setTargetAtTime(this.lift, now, 0.03);
   }
 
+  /** The shared audio graph, so other world sounds (the rope) go through the same volume. */
+  get context(): AudioContext {
+    return this.ctx;
+  }
+  get output(): AudioNode {
+    return this.master;
+  }
+
   setVolume(volume: number): void {
     this.master.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.05);
   }
