@@ -11,12 +11,12 @@ import { DEG, glideAcceleration, trimAngle } from './glideModel';
 /**
  * The wanderer's movement (GDD 4). Physics runs at the fixed rate in local coordinates.
  *
- * States: grounded, falling, gliding, towed, recovering (soft catch). "Stumbled" is a timed
+ * States: grounded, falling, gliding, towed, wall running and climbing (D46), recovering (soft catch). "Stumbled" is a timed
  * overlay on the current state (see DECISIONS.md), reported through `displayState`.
  * No state can kill; every way out of bounds ends in the soft catch.
  */
 
-export type PlayerState = 'grounded' | 'falling' | 'gliding' | 'towed' | 'recovering';
+export type PlayerState = 'grounded' | 'falling' | 'gliding' | 'towed' | 'wallrunning' | 'climbing' | 'recovering';
 export type DisplayState = PlayerState | 'stumbled';
 
 /** What the player needs from input. `Input` satisfies it; tests script it. */
@@ -140,6 +140,13 @@ export class Player {
   private flutterSink = 0;
   private readonly knockback = new Vector3();
 
+  /** Wall running and climbing (D46): the wall's outward normal (horizontal, unit). */
+  readonly wallNormal = new Vector3();
+  /** Seconds into the current wall run. */
+  wallTime = 0;
+  private wallCooldown = 0;
+  private climbGrab = 0;
+
   /** Updraft air speed at the player last step (for effects and debug). */
   air = 0;
   readonly contact: CapsuleContact = emptyContact();
@@ -175,7 +182,14 @@ export class Player {
   }
 
   get airborne(): boolean {
-    return this.state === 'falling' || this.state === 'gliding' || this.state === 'towed';
+    return this.state === 'falling' || this.state === 'gliding' || this.state === 'towed' || this.state === 'wallrunning';
+  }
+
+  /** +1 when the wall being run along is on the right, -1 on the left (for the lean). */
+  get wallSide(): number {
+    const rx = Math.cos(this.heading);
+    const rz = -Math.sin(this.heading);
+    return this.wallNormal.x * rx + this.wallNormal.z * rz < 0 ? 1 : -1;
   }
 
   /** Mouse look while flying steers the glider; call once per rendered frame. */
@@ -214,6 +228,8 @@ export class Player {
     this.skidTimer = 0;
     this.stumbleTimer = 0;
     this.coyote = 0;
+    this.wallCooldown = 0;
+    this.climbGrab = 0;
     this.clearSafeTrail();
     if (yaw !== undefined) this.heading = yaw;
   }
@@ -233,6 +249,7 @@ export class Player {
   fixedUpdate(dt: number, input: ControlInput, view: ViewInfo): void {
     this.previous.copy(this.position);
     this.grappleCooldown = Math.max(0, this.grappleCooldown - dt);
+    this.wallCooldown = Math.max(0, this.wallCooldown - dt);
 
     if (this.state !== 'recovering') {
       // Stuck recovery (GDD 4): hold Recover for 3 s.
@@ -266,6 +283,12 @@ export class Player {
         break;
       case 'towed':
         this.stepTowed(dt, input);
+        break;
+      case 'wallrunning':
+        this.stepWallRunning(dt, controls);
+        break;
+      case 'climbing':
+        this.stepClimbing(dt, controls);
         break;
     }
     this.queuedLook.set(0, 0);
@@ -334,6 +357,7 @@ export class Player {
 
     let grounded = this.contact.grounded && !jumped;
     if (!grounded && !jumped) grounded = this.snapToGround(g.stepUp + tuning.grounded.snapDistance);
+    if (grounded && this.skidTimer <= 0 && this.tryGrab(dt, input, view)) return;
 
     if (grounded) {
       this.coyote = 0;
@@ -460,6 +484,8 @@ export class Player {
       return;
     }
     if (this.contact.wallHit) this.slideAlong(v, this.contact.wallNormal);
+    if (this.tryWallRun(v)) return;
+    if (!this.unfurling && -v.y < tuning.wall.climbGrabMaxFallSpeed && this.tryGrab(dt, input, view)) return;
 
     if (this.unfurling) {
       this.unfurlTimer += dt;
@@ -550,6 +576,7 @@ export class Player {
       this.land(before, this.contact.groundNormal);
       return;
     }
+    if (!this.stalled && this.tryWallRun(this.tmp3.copy(v).setY(v.y + this.air))) return;
     if (this.contact.wallHit) {
       // Lose the part of the velocity that went into the wall.
       this.slideAlong(v, this.contact.wallNormal);
@@ -642,6 +669,189 @@ export class Player {
     this.glideSpeed = Math.max(this.glideSpeed, gl.minimumAirspeed);
   }
 
+
+  // ───────────────────────── Wall running and climbing (D46) ─────────────────────────
+
+  /**
+   * Feels for a wall at chest height along a horizontal direction. On a hit within the capsule radius
+   * plus `reach`, writes its horizontal outward normal (pointing back toward the wanderer).
+   */
+  private feelWall(dirX: number, dirZ: number, reach: number, outNormal: Vector3): boolean {
+    const len = Math.hypot(dirX, dirZ);
+    if (len < 1e-6) return false;
+    const w = tuning.wall;
+    const dir = WALL_DIR.set(dirX / len, 0, dirZ / len);
+    const from = WALL_FROM.set(this.position.x, this.position.y + w.chestHeight, this.position.z);
+    const hit = this.world.collision.raycast(from, dir, tuning.capsule.radius + reach, this.hit);
+    if (!hit || Math.abs(hit.normal.y) > w.maxNormalY) return false;
+    outNormal.copy(hit.normal);
+    if (outNormal.dot(dir) > 0) outNormal.negate();
+    outNormal.y = 0;
+    if (outNormal.lengthSq() < 1e-6) return false;
+    outNormal.normalize();
+    return true;
+  }
+
+  /** From a fall or a glide: a wall close at the side while moving fast along it starts a run. */
+  private tryWallRun(velocity: Vector3): boolean {
+    const w = tuning.wall;
+    if (this.wallCooldown > 0) return false;
+    const hx = velocity.x;
+    const hz = velocity.z;
+    const h = Math.hypot(hx, hz);
+    if (h < w.runMinSpeed) return false;
+    const n = WALL_NORMAL;
+    // Right of the motion is (-z, x); feel both sides.
+    let found = this.feelWall(-hz, hx, w.runReach, n) || this.feelWall(hz, -hx, w.runReach, n);
+    if (!found && this.contact.wallHit && Math.abs(this.contact.wallNormal.y) <= w.maxNormalY) {
+      found = this.feelWall(-this.contact.wallNormal.x, -this.contact.wallNormal.z, w.runReach, n);
+    }
+    if (!found) return false;
+    const into = hx * n.x + hz * n.z;
+    const ax = hx - n.x * into;
+    const az = hz - n.z * into;
+    const along = Math.hypot(ax, az);
+    if (along < w.runMinSpeed || along < h * w.runMinAlongShare) return false;
+    this.velocity.set(ax, MathUtils.clamp(velocity.y, -w.runEntrySinkMax, w.runEntryRiseMax), az);
+    this.wallNormal.copy(n);
+    this.state = 'wallrunning';
+    this.wallTime = 0;
+    this.unfurling = false;
+    this.stalled = false;
+    this.stallSink = 0;
+    this.flutterSink = 0;
+    this.heading = Math.atan2(-ax, -az);
+    return true;
+  }
+
+  private stepWallRunning(dt: number, input: ControlInput): void {
+    const w = tuning.wall;
+    const v = this.velocity;
+    const n = this.wallNormal;
+    if (input.consumePressed('jump')) {
+      // Kick off: away from the wall and up, keeping the run's speed. Space again unfurls.
+      v.addScaledVector(n, w.jumpOut);
+      v.y = Math.max(v.y, 0) + w.jumpUp;
+      this.leaveWall();
+      return;
+    }
+    this.wallTime += dt;
+    const into = v.x * n.x + v.z * n.z;
+    v.x -= n.x * into;
+    v.z -= n.z * into;
+    const h = Math.hypot(v.x, v.z);
+    let speed = h;
+    if (input.move.y > 0 && speed < w.runSpeed) speed = Math.min(w.runSpeed, speed + w.runAcceleration * dt);
+    else if (input.move.y < 0) speed = Math.max(0, speed - w.runAcceleration * dt);
+    else if (speed > w.runMaxSpeed) speed = Math.max(w.runMaxSpeed, speed - w.runOverspeedBleed * dt);
+    else speed = Math.max(0, speed - w.runFriction * dt);
+    if (h > 1e-6) {
+      v.x *= speed / h;
+      v.z *= speed / h;
+      this.heading = Math.atan2(-v.x, -v.z);
+    }
+    const grip = this.wallTime < w.runStickTime ? 0 : w.runGravityMax * MathUtils.smoothstep(this.wallTime, w.runStickTime, w.runMaxTime);
+    v.y -= tuning.grounded.gravity * grip * dt;
+
+    const move = this.tmp.copy(v).addScaledVector(n, -w.stickSpeed).multiplyScalar(dt);
+    const before = this.tmp3.copy(v);
+    this.moveAndCollide(move, this.contact);
+    if (this.contact.grounded) {
+      this.land(before, this.contact.groundNormal);
+      return;
+    }
+    if (this.contact.wallHit && v.y > 0 && this.contact.wallNormal.y < -0.5) v.y = 0; // a ceiling
+    // The wall ran out (an edge, a gap), or the run is spent: carry on falling at the same speed.
+    if (!this.feelWall(-n.x, -n.z, w.runReach + 0.4, WALL_NORMAL) || speed < w.runEndSpeed || this.wallTime > w.runMaxTime) {
+      this.leaveWall();
+      return;
+    }
+    // Follow gentle curves and corners of the same wall.
+    if (WALL_NORMAL.dot(n) > 0.7) n.copy(WALL_NORMAL);
+  }
+
+  private leaveWall(): void {
+    this.state = 'falling';
+    this.wallCooldown = tuning.wall.runCooldown;
+    this.climbGrab = 0;
+  }
+
+  /**
+   * Pressing into a wall that rises above the chest grabs it after a moment (on the ground, or falling
+   * slowly enough). Low ledges are still jumped or stepped, never climbed.
+   */
+  private tryGrab(dt: number, input: ControlInput, view: ViewInfo): boolean {
+    const w = tuning.wall;
+    const m = input.move;
+    if (this.wallCooldown > 0 || m.lengthSq() < 0.25) {
+      this.climbGrab = 0;
+      return false;
+    }
+    const dx = -Math.sin(view.yaw) * m.y + Math.cos(view.yaw) * m.x;
+    const dz = -Math.cos(view.yaw) * m.y - Math.sin(view.yaw) * m.x;
+    const n = WALL_NORMAL;
+    if (!this.feelWall(dx, dz, w.climbReach, n) || -(dx * n.x + dz * n.z) / Math.hypot(dx, dz) < 0.7) {
+      this.climbGrab = 0;
+      return false;
+    }
+    this.climbGrab += dt;
+    if (this.climbGrab < w.climbGrabTime) return false;
+    this.climbGrab = 0;
+    this.wallNormal.copy(n);
+    this.state = 'climbing';
+    this.velocity.set(0, 0, 0);
+    this.unfurling = false;
+    this.skidTimer = 0;
+    this.heading = Math.atan2(n.x, n.z);
+    this.clearSafeTrail();
+    return true;
+  }
+
+  /** A slow climb: W up, S down, A/D across the face. Space pushes off; climbing past the top pulls up onto it. */
+  private stepClimbing(dt: number, input: ControlInput): void {
+    const w = tuning.wall;
+    const n = this.wallNormal;
+    const v = this.velocity;
+    if (input.consumePressed('jump')) {
+      v.set(n.x * w.climbJumpOut, w.climbJumpUp, n.z * w.climbJumpOut);
+      this.leaveWall();
+      return;
+    }
+    // Right along the face, as seen facing it: (-n) × up.
+    v.set(n.z * input.move.x * w.climbSpeed, input.move.y * w.climbSpeed, -n.x * input.move.x * w.climbSpeed);
+    const move = this.tmp.copy(v).addScaledVector(n, -w.stickSpeed).multiplyScalar(dt);
+    this.moveAndCollide(move, this.contact);
+    if (this.contact.grounded && input.move.y <= 0) {
+      // Climbed back down to the floor.
+      this.state = 'grounded';
+      this.velocity.set(0, 0, 0);
+      this.coyote = 0;
+      return;
+    }
+    if (!this.feelWall(-n.x, -n.z, w.climbReach + 0.3, WALL_NORMAL)) {
+      if (input.move.y > 0 && this.mantle(n)) return;
+      this.velocity.set(0, 0, 0);
+      this.leaveWall();
+      return;
+    }
+    if (WALL_NORMAL.dot(n) > 0.5) n.copy(WALL_NORMAL);
+    this.heading = Math.atan2(n.x, n.z);
+  }
+
+  /** Pulls up over a top edge onto walkable ground just beyond it. */
+  private mantle(n: Vector3): boolean {
+    const w = tuning.wall;
+    const reach = tuning.capsule.radius + w.mantleReach;
+    const from = WALL_FROM.set(this.position.x - n.x * reach, this.position.y + w.mantleProbeHeight, this.position.z - n.z * reach);
+    const hit = this.world.collision.raycast(from, this.tmp.set(0, -1, 0), w.mantleProbeHeight + 0.2, this.hit);
+    if (!hit || hit.normal.y < this.minGroundY) return false;
+    this.position.set(from.x, hit.point.y + 0.02, from.z);
+    this.state = 'grounded';
+    this.velocity.set(0, 0, 0);
+    this.coyote = 0;
+    this.wallCooldown = tuning.wall.runCooldown;
+    return true;
+  }
 
   // ───────────────────────── Grapple and tow (D40) ─────────────────────────
 
@@ -1123,6 +1333,9 @@ export function segmentDistance(p1: Vector3, q1: Vector3, p2: Vector3, q2: Vecto
   return { distance: Math.sqrt(dx * dx + dy * dy + dz * dz), s };
 }
 const STEP_CONTACT = emptyContact();
+const WALL_DIR = new Vector3();
+const WALL_FROM = new Vector3();
+const WALL_NORMAL = new Vector3();
 const STEP_PROBE = new Vector3();
 /** Center plus four points around the foot (x, z pairs, unit radius). */
 const SNAP_OFFSETS = [0, 0, 1, 0, -1, 0, 0, 1, 0, -1];

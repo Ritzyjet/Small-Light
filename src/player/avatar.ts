@@ -60,6 +60,7 @@ export class Avatar {
   private readonly tmp2 = new Vector3();
   private readonly q = new Quaternion();
   private facing = 0;
+  private lean = 0;
 
   constructor(
     scene: Scene,
@@ -137,10 +138,14 @@ export class Avatar {
     if (player.state === 'gliding') player.glideVelocity(v);
     else v.copy(player.velocity);
     const hSpeed = Math.hypot(v.x, v.z);
-    if (player.state === 'gliding') this.facing = player.heading;
+    const onWall = player.state === 'wallrunning' || player.state === 'climbing';
+    if (player.state === 'gliding' || onWall) this.facing = player.heading;
     else if (hSpeed > 0.3) this.facing = lerpAngle(this.facing, Math.atan2(-v.x, -v.z), 1 - Math.exp(-dt * 10));
     const pitch = flying ? Math.atan2(v.y, Math.max(hSpeed, 1e-3)) : 0;
-    const bank = player.state === 'gliding' ? player.bank : 0;
+    // Wall runs lean away from the wall, feet on it.
+    const wallLean = player.state === 'wallrunning' ? -player.wallSide * tuning.avatar.wallRunLean : 0;
+    this.lean = MathUtils.lerp(this.lean, wallLean, 1 - Math.exp(-dt * 10));
+    const bank = (flying ? player.bank : 0) + this.lean;
     this.root.position.copy(interp);
     this.root.rotation.set(0, 0, 0);
     this.root.rotateY(this.facing);
@@ -151,8 +156,16 @@ export class Avatar {
     this.body.rotation.x = -Math.PI / 2 * ease * 0.92;
     this.body.position.y = MathUtils.lerp(0.85, 1.05, ease);
 
-    // Walk cycle and skid tumble.
-    if (player.state === 'grounded' && player.skidTimer <= 0) {
+    // Walk cycle and skid tumble; a quick stride on walls, a slow reach-and-step climbing.
+    if (onWall) {
+      const climbing = player.state === 'climbing';
+      const rate = climbing ? player.velocity.length() * tuning.avatar.climbCycleRate : hSpeed * tuning.avatar.walkCycleRate * 0.5;
+      this.walkPhase += dt * rate;
+      const swing = Math.sin(this.walkPhase) * (climbing ? 0.5 : 0.8);
+      this.legL.rotation.x = swing;
+      this.legR.rotation.x = -swing;
+      this.body.rotation.x = climbing ? -tuning.avatar.climbLean : 0;
+    } else if (player.state === 'grounded' && player.skidTimer <= 0) {
       this.walkPhase += dt * hSpeed * tuning.avatar.walkCycleRate;
       const swing = Math.sin(this.walkPhase) * Math.min(1, hSpeed / tuning.grounded.walkSpeed) * 0.55;
       this.legL.rotation.x = swing;

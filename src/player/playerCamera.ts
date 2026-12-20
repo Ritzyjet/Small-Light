@@ -38,7 +38,7 @@ export class PlayerCamera {
   ) {}
 
   get chasing(): boolean {
-    return this.player.state === 'gliding' || this.player.state === 'towed';
+    return this.player.state === 'gliding' || this.player.state === 'towed' || this.player.state === 'wallrunning';
   }
 
   private player!: Player;

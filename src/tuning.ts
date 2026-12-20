@@ -102,6 +102,60 @@ export const tuning = {
     furlBelowSpeed: 6,
   },
 
+  /** Playtest 2 (D46): wall running and a slow climb. */
+  wall: {
+    /** A surface counts as a wall when its normal is at most this far from horizontal (|n.y|). */
+    maxNormalY: 0.3,
+    /** Walls are felt for at this height above the feet. */
+    chestHeight: 1.0,
+    /** Wall run: a wall within this much of the capsule's side... */
+    runReach: 0.9,
+    /** ...while moving along it at least this fast (m/s)... */
+    runMinSpeed: 8,
+    /** ...and with at least this share of the horizontal speed along the wall (not into it). */
+    runMinAlongShare: 0.5,
+    /** Holding W runs up to this speed... */
+    runSpeed: 16,
+    runAcceleration: 6,
+    /** ...and speed above it fades only this slowly (m/s²), down to... */
+    runFriction: 0.4,
+    /** ...with this cap, bled at `runOverspeedBleed` m/s². */
+    runMaxSpeed: 55,
+    runOverspeedBleed: 8,
+    /** Gravity is off for the first moments on the wall, then builds to this share of g by runMaxTime. */
+    runStickTime: 0.6,
+    runGravityMax: 0.55,
+    runMaxTime: 3.5,
+    /** Vertical speed kept on entering a run: at most this much up... */
+    runEntryRiseMax: 6,
+    /** ...and this much down. */
+    runEntrySinkMax: 3,
+    /** Slower than this along the wall and the run ends in a fall. */
+    runEndSpeed: 6,
+    /** No new run for this long after leaving one. */
+    runCooldown: 0.35,
+    /** Space leaves a run: away from the wall and up (m/s), keeping the speed along it. */
+    jumpOut: 8,
+    jumpUp: 7,
+    /** Speed toward the wall that keeps feet and hands on it. */
+    stickSpeed: 2,
+
+    /** Climb: pressing into a wall this long grabs it... */
+    climbGrabTime: 0.25,
+    /** ...in the air too, unless falling faster than this. */
+    climbGrabMaxFallSpeed: 14,
+    /** Reach for grabbing beyond the capsule. */
+    climbReach: 0.5,
+    /** Slow: W up, S down, A/D across (m/s). */
+    climbSpeed: 2.2,
+    /** Space lets go, pushing off (m/s). */
+    climbJumpOut: 6,
+    climbJumpUp: 4.5,
+    /** Climbing past a top edge pulls up onto it, if there is walkable ground this far in. */
+    mantleReach: 0.8,
+    mantleProbeHeight: 1.8,
+  },
+
   landing: {
     /** D1: measured along the ground normal. Below this, furl and walk on. */
     softLandingSpeed: 12,
@@ -348,6 +402,10 @@ export const tuning = {
     scarfWidth: 0.09,
     shadowMaxHeight: 40,
     walkCycleRate: 2.2,
+    /** Wall run lean away from the wall (radians), climbing lean into it, climb leg cycle per m/s. */
+    wallRunLean: 0.45,
+    climbLean: 0.25,
+    climbCycleRate: 3,
     gustParticles: 90,
     gustDuration: 1.2,
     gustSpeed: 9,
