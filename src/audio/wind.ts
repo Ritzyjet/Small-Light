@@ -10,13 +10,18 @@ export class Wind {
   private readonly rushGain: GainNode;
   private readonly rushFilter: BiquadFilterNode;
   private readonly liftGain: GainNode;
+  /** Master volume (pause menu). */
+  private readonly master: GainNode;
   private gain = 0;
   private freq = tuning.audio.wind.freqLow;
   private lift = 0;
 
-  constructor() {
+  constructor(volume = 1) {
     const w = tuning.audio.wind;
     this.ctx = new AudioContext();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = volume;
+    this.master.connect(this.ctx.destination);
     const seconds = 2;
     const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate * seconds, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -40,20 +45,19 @@ export class Wind {
     this.rushFilter.Q.value = w.q;
     this.rushGain = this.ctx.createGain();
     this.rushGain.gain.value = 0;
-    source().connect(this.rushFilter).connect(this.rushGain).connect(this.ctx.destination);
+    source().connect(this.rushFilter).connect(this.rushGain).connect(this.master);
 
     const liftFilter = this.ctx.createBiquadFilter();
     liftFilter.type = 'lowpass';
     liftFilter.frequency.value = w.liftFreq;
     this.liftGain = this.ctx.createGain();
     this.liftGain.gain.value = 0;
-    source().connect(liftFilter).connect(this.liftGain).connect(this.ctx.destination);
+    source().connect(liftFilter).connect(this.liftGain).connect(this.master);
   }
 
   /** Per frame: airspeed (m/s), climb rate (m/s, up positive), and whether the wanderer is in the air. */
   update(dt: number, speed: number, climb: number, airborne: boolean): void {
     const w = tuning.audio.wind;
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
     const top = tuning.glide.maxSpeed;
     const audible = airborne || speed > w.footSilentBelow;
     const t = audible ? Math.min(1, Math.max(0, speed / top)) : 0;
@@ -68,6 +72,16 @@ export class Wind {
     this.rushGain.gain.setTargetAtTime(this.gain, now, 0.03);
     this.rushFilter.frequency.setTargetAtTime(this.freq, now, 0.03);
     this.liftGain.gain.setTargetAtTime(this.lift, now, 0.03);
+  }
+
+  setVolume(volume: number): void {
+    this.master.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.05);
+  }
+
+  /** Silence while paused. */
+  suspend(on: boolean): void {
+    if (on) void this.ctx.suspend();
+    else void this.ctx.resume();
   }
 
   get level(): number {

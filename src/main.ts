@@ -6,7 +6,7 @@ import { Input } from './core/input';
 import type { Action } from './core/input';
 import { Loop } from './core/loop';
 import { Rng, seedFromSearch } from './core/rng';
-import { loadSave, loadSettings, writeSave, writeSettings } from './core/save';
+import { clearSave, loadSave, loadSettings, writeSave, writeSettings } from './core/save';
 import { testChamber } from './data/districts/testChamber';
 import { FlyCam } from './debug/flyCam';
 import type { StatsOverlay } from './debug/stats';
@@ -14,7 +14,7 @@ import { Avatar } from './player/avatar';
 import { Player } from './player/player';
 import type { ViewInfo } from './player/player';
 import { PlayerCamera } from './player/playerCamera';
-import { Gust, ScreenFade, SpeedStreaks } from './render/effects';
+import { AimMote, Gust, ScreenFade, SpeedStreaks } from './render/effects';
 import { Wind } from './audio/wind';
 import { WorldLighting } from './render/lighting';
 import { PostChain } from './render/post';
@@ -23,6 +23,7 @@ import { applyFog, createRenderer } from './render/renderer';
 import type { QualityPreset } from './tuning';
 import { tuning } from './tuning';
 import { showFatal, showTitle } from './ui/title';
+import { PauseMenu } from './ui/pauseMenu';
 import { buildDistrictPhysics } from './world/districtPhysics';
 import { buildDistrictVisuals } from './world/districtVisuals';
 
@@ -35,7 +36,8 @@ async function main(): Promise<void> {
   const settings = loadSettings();
   let quality: QualityPreset = parseQuality(params.get('quality')) ?? settings.quality ?? detectQuality();
   tuning.input.invertY = settings.invertY;
-  tuning.input.mouseSensitivity *= settings.mouseSensitivity;
+  const baseSensitivity = tuning.input.mouseSensitivity;
+  tuning.input.mouseSensitivity = baseSensitivity * settings.mouseSensitivity;
 
   const container = document.getElementById('app');
   if (!container) throw new Error('#app missing');
@@ -123,7 +125,8 @@ async function main(): Promise<void> {
     renderer.setPixelRatio(pixelRatioFor(preset));
     post.setQuality(preset);
     resize();
-    writeSettings({ ...settings, quality: preset });
+    settings.quality = preset;
+    writeSettings(settings);
   };
 
   const setFreeCamera = (on: boolean) => {
@@ -184,7 +187,57 @@ async function main(): Promise<void> {
   }
 
   const streaks = new SpeedStreaks(scene, new Rng(seed).fork('streaks'));
+  const aimMote = new AimMote(scene);
+  const aimPoint = new Vector3();
+  const aimNormal = new Vector3();
   let wind: Wind | null = null;
+
+  // Pause (GDD 12): Esc (leaving pointer lock) or Start opens the menu; the world stops while it is open.
+  let started = false;
+  let paused = false;
+  const pauseMenu = new PauseMenu(
+    {
+      masterVolume: settings.masterVolume,
+      mouseSensitivity: settings.mouseSensitivity,
+      invertY: settings.invertY,
+      reduceMotion: settings.reduceMotion,
+      quality,
+    },
+    {
+      onResume: () => setPaused(false),
+      onChange: (s) => {
+        settings.masterVolume = s.masterVolume;
+        settings.mouseSensitivity = s.mouseSensitivity;
+        settings.invertY = s.invertY;
+        settings.reduceMotion = s.reduceMotion;
+        tuning.input.mouseSensitivity = baseSensitivity * s.mouseSensitivity;
+        tuning.input.invertY = s.invertY;
+        playerCamera.reduceMotion = s.reduceMotion;
+        wind?.setVolume(s.masterVolume);
+        if (s.quality !== quality) setQuality(s.quality);
+        else writeSettings(settings);
+      },
+      onRestart: () => {
+        clearSave(seed);
+        location.reload();
+      },
+    },
+  );
+  const setPaused = (on: boolean) => {
+    if (on === paused) return;
+    paused = on;
+    wind?.suspend(on);
+    if (on) {
+      pauseMenu.show();
+      if (document.pointerLockElement) document.exitPointerLock();
+    } else {
+      pauseMenu.hide();
+      input.requestPointerLock();
+    }
+  };
+  document.addEventListener('pointerlockchange', () => {
+    if (started && !document.pointerLockElement && !freeCamera) setPaused(true);
+  });
   let savedVersion = player.lastSafeVersion;
   let saveTimer = 0;
   let time = 0;
@@ -195,12 +248,18 @@ async function main(): Promise<void> {
     beginFrame(dt) {
       renderer.info.reset();
       input.update(dt);
-      // Mouse look steers the glider in flight, and orbits the camera otherwise.
+      if (input.consumePressed('pause') && started) setPaused(!paused);
+      if (paused) {
+        input.look.set(0, 0);
+        return;
+      }
+      // Mouse look steers the glider in flight (and on the rope), and orbits the camera otherwise.
       if (!freeCamera && (player.state === 'gliding' || player.state === 'towed')) player.queueLook(input.look.x, input.look.y);
       else if (!freeCamera) rig.addLook(input.look);
       updateView();
     },
     fixedUpdate(dt) {
+      if (paused) return;
       physics.fixedUpdate(dt);
       origin.rebaseDistance = tuning.origin.rebaseDistance;
       if (freeCamera) {
@@ -222,8 +281,10 @@ async function main(): Promise<void> {
       }
       updateView();
 
-      const canGrapple = !freeCamera && player.state !== 'towed' && player.state !== 'recovering' && player.grappleCooldown <= 0;
+      const canGrapple = !paused && !freeCamera && player.state !== 'towed' && player.state !== 'recovering' && player.grappleCooldown <= 0;
       const candidate = canGrapple ? player.findGrappleTarget(view) : null;
+      const aiming = canGrapple && player.grappleAim(view, aimPoint, aimNormal);
+      aimMote.update(dt, rig.camera, aiming ? aimPoint : null, aiming ? aimNormal : null);
       visuals.update(dt, time, candidate?.id ?? null);
       avatar.update(dt, player, interp, player.ropeEnd(ropeTarget));
       gust.update(dt);
@@ -257,11 +318,15 @@ async function main(): Promise<void> {
   });
   loop.start();
 
-  renderer.domElement.addEventListener('click', () => input.requestPointerLock());
+  renderer.domElement.addEventListener('click', () => {
+    if (paused) setPaused(false);
+    else input.requestPointerLock();
+  });
   await showTitle(save !== null);
   // The title click is the user gesture that lets audio start.
-  wind = new Wind();
-  if (debug) Object.assign((window as unknown as { __sl: object }).__sl, { wind });
+  wind = new Wind(settings.masterVolume);
+  if (debug) Object.assign((window as unknown as { __sl: object }).__sl, { wind, pauseMenu, setPaused });
+  started = true;
   input.requestPointerLock();
 }
 

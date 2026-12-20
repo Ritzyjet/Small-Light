@@ -1,4 +1,4 @@
-import { AdditiveBlending, BufferAttribute, BufferGeometry, LineBasicMaterial, LineSegments, Points, PointsMaterial, Vector3 } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, CircleGeometry, Color, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Points, PointsMaterial, RingGeometry, Vector3 } from 'three';
 import type { Camera, Scene } from 'three';
 import type { Rng } from '../core/rng';
 import { tuning } from '../tuning';
@@ -148,5 +148,53 @@ export class SpeedStreaks {
       p[i * 6 + 3] = x; p[i * 6 + 4] = y; p[i * 6 + 5] = z - len;
     }
     this.lines.geometry.attributes.position!.needsUpdate = true;
+  }
+}
+
+/**
+ * The aim mote (D47): where the rope would tie on, shown in the world, not on the screen. A small
+ * warm ring and dot of hemp-colored light on the surface under the view's center, only while
+ * something is in reach. It sits on the surface, so scenery in front hides it, and it keeps about
+ * the same size on screen whatever the distance. No screen-space crosshair: the no-HUD rule holds.
+ */
+export class AimMote {
+  private readonly group = new Group();
+  private readonly material: MeshBasicMaterial;
+  private readonly dotMaterial: MeshBasicMaterial;
+  private opacity = 0;
+  private readonly normalZ = new Vector3(0, 0, 1);
+  private readonly tmp = new Vector3();
+  private time = 0;
+
+  constructor(scene: Scene) {
+    const a = tuning.aim;
+    const color = new Color(...a.color);
+    this.material = new MeshBasicMaterial({ color, transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false, fog: false });
+    this.dotMaterial = this.material.clone();
+    const ring = new Mesh(new RingGeometry(a.ringInner, 1, 32), this.material);
+    const dot = new Mesh(new CircleGeometry(a.dotRadius, 16), this.dotMaterial);
+    this.group.add(ring, dot);
+    this.group.userData.noRebase = true;
+    this.group.visible = false;
+    this.group.renderOrder = 2;
+    scene.add(this.group);
+  }
+
+  /** `point` and `normal` are local; null hides the mote (it fades out). */
+  update(dt: number, camera: Camera, point: Vector3 | null, normal: Vector3 | null): void {
+    const a = tuning.aim;
+    this.time += dt;
+    const target = point && a.enabled ? 1 : 0;
+    this.opacity += (target - this.opacity) * (1 - Math.exp(-dt * a.fadeRate));
+    if (point && normal) {
+      this.group.position.copy(point).addScaledVector(normal, a.lift);
+      this.group.quaternion.setFromUnitVectors(this.normalZ, normal);
+      const dist = this.tmp.copy(camera.position).distanceTo(point);
+      const pulse = 1 + Math.sin(this.time * Math.PI * 2 * a.pulseHz) * a.pulse;
+      this.group.scale.setScalar(Math.max(a.minRadius, dist * a.angularSize) * pulse);
+    }
+    this.group.visible = this.opacity > 0.01;
+    this.material.opacity = this.opacity * a.ringOpacity;
+    this.dotMaterial.opacity = this.opacity * a.dotOpacity;
   }
 }

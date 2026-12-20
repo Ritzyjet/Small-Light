@@ -155,6 +155,7 @@ export class Player {
   private readonly tmp2 = new Vector3();
   private readonly tmp3 = new Vector3();
   private readonly hit = emptyRayHit();
+  private aimHitStatic = false;
   private readonly minGroundY = Math.cos(tuning.grounded.slopeLimitDeg * DEG);
 
   constructor(
@@ -887,7 +888,8 @@ export class Player {
     from.addScaledVector(view.forward, Math.max(0, AIM_TMP.subVectors(eye, from).dot(view.forward)));
     const reach = gr.range + from.distanceTo(eye);
     // Static geometry first; a car in front of it (within the aim assist) wins.
-    const wall = this.world.collision.raycast(from, view.forward, reach, this.hit) ? this.hit.distance : reach;
+    this.aimHitStatic = this.world.collision.raycast(from, view.forward, reach, this.hit) !== null;
+    const wall = this.aimHitStatic ? this.hit.distance : reach;
     AIM_END.copy(from).addScaledVector(view.forward, wall);
     let best = wall;
     let body: GrappleBody | null = null;
@@ -904,6 +906,28 @@ export class Player {
     }
     outPoint.copy(from).addScaledVector(view.forward, best);
     return body;
+  }
+
+  /**
+   * Where the rope would tie on if fired now (D47, the aim mote): writes the point and the surface
+   * normal and returns true when solid geometry or a moving body is under the view's center within
+   * range of the hand; false when the rope would fly out and come back.
+   */
+  grappleAim(view: ViewInfo, outPoint: Vector3, outNormal: Vector3): boolean {
+    const body = this.aim(view, outPoint);
+    const hand = this.hand(this.tmp2);
+    if (body) {
+      body.getPoint(this.tmp);
+      outNormal.subVectors(hand, outPoint).normalize();
+      return this.tmp.distanceTo(hand) <= tuning.grapple.range + tuning.train.carLength;
+    }
+    // aim() leaves this.hit holding the static hit when there was one.
+    if (!this.aimHitStatic) return false;
+    const d = outPoint.distanceTo(hand);
+    if (d > tuning.grapple.range || d < tuning.grapple.minRopeLength) return false;
+    outNormal.copy(this.hit.normal);
+    if (outNormal.dot(view.forward) > 0) outNormal.negate();
+    return true;
   }
 
   /** The train car the rope would go for right now, or null (drives the candidate shimmer). */

@@ -230,6 +230,27 @@ export const tuning = {
     shimmerRate: 3,
   },
 
+  /** D47: the aim mote, a small light in the world where the rope would tie on (not a screen crosshair). */
+  aim: {
+    enabled: true,
+    /** HDR color (bloom picks it up a little): warm hemp. */
+    color: [1.4, 1.05, 0.65] as [number, number, number],
+    /** Ring radius per meter of distance from the camera (keeps the on-screen size steady)... */
+    angularSize: 0.012,
+    /** ...but never smaller than this (m). */
+    minRadius: 0.08,
+    /** Inner edge of the ring, and the dot, as a share of the ring radius. */
+    ringInner: 0.72,
+    dotRadius: 0.16,
+    ringOpacity: 0.75,
+    dotOpacity: 0.9,
+    /** Lifted off the surface by this much so it never sinks into it. */
+    lift: 0.05,
+    fadeRate: 14,
+    pulse: 0.08,
+    pulseHz: 1.2,
+  },
+
   catch: {
     fadeDuration: 1.2,
     /** Stable contact time before ground counts as "last safe ground". */
@@ -609,6 +630,15 @@ export const tuning = {
     low: { pixelRatioCap: 0.75, multisampling: 0, bloomResolution: 0.25 },
     medium: { pixelRatioCap: 1.0, multisampling: 0, bloomResolution: 0.5 },
     high: { pixelRatioCap: 1.5, multisampling: 4, bloomResolution: 0.5 },
+  },
+
+  /** Pause menu (GDD 12, D48). Sensitivity is a multiplier on input.mouseSensitivity. */
+  pauseMenu: {
+    sensitivity: [0.2, 3] as Range,
+    sensitivityStep: 0.05,
+    volumeStep: 0.01,
+    /** Key captions longer than this get a wide key cap. */
+    wideKeyChars: 6,
   },
 
   input: {
