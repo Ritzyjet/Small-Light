@@ -4,7 +4,7 @@ import type { Action } from '../core/input';
 import { tuning } from '../tuning';
 import type { CapsuleContact, CollisionWorld } from '../world/collision';
 import { emptyContact, emptyRayHit, resetContact } from '../world/collision';
-import type { Towable } from '../world/train';
+import type { GrappleBody, Towable } from '../world/train';
 import type { UpdraftField } from '../world/updrafts';
 import { DEG, glideAcceleration, trimAngle } from './glideModel';
 
@@ -31,6 +31,8 @@ export interface ViewInfo {
   yaw: number;
   /** Camera forward (unit): the grapple aims along it. */
   forward: Vector3;
+  /** Camera position, local. The grapple aims where the view's center points; without it, from the eye. */
+  origin?: Vector3;
 }
 
 export interface PlayerWorld {
@@ -48,6 +50,35 @@ export interface TowState {
   target: Towable;
   time: number;
   ropeLength: number;
+}
+
+/**
+ * The rope in flight after a press. The tip flies in a straight line through the world from where
+ * it was fired (so what was aimed at is what it reaches, however fast the wanderer moves), then
+ * ties on or reels back to the hand.
+ */
+export interface GrappleShot {
+  /** Local point the tip left from. */
+  start: Vector3;
+  dir: Vector3;
+  length: number;
+  maxLength: number;
+  phase: 'out' | 'back';
+  /** Current tip position, local. */
+  tip: Vector3;
+}
+
+/** A point on static geometry the rope is tied to. */
+class StaticAnchor implements Towable {
+  readonly id = 'anchor';
+  readonly kind = 'anchor' as const;
+  readonly point = new Vector3();
+  getPoint(out: Vector3): Vector3 {
+    return out.copy(this.point);
+  }
+  getVelocity(out: Vector3): Vector3 {
+    return out.set(0, 0, 0);
+  }
 }
 
 const UP = new Vector3(0, 1, 0);
@@ -69,7 +100,11 @@ export class Player {
   /** Bank commanded by keys / stick; sets the turn rate. */
   private keyBank = 0;
   private mousePitch = 0;
-  private stallRecovery = false;
+  /** A real stall (D41): lift lost, nose down, until airspeed is back. */
+  stalled = false;
+  /** Extra downward speed from lost lift (≤ 0). */
+  stallSink = 0;
+  private stallTime = 0;
   private mouseYawRate = 0;
   private readonly queuedLook = new Vector2();
 
@@ -94,6 +129,8 @@ export class Player {
   onCatchTeleport: ((local: Vector3) => void) | null = null;
 
   tow: TowState | null = null;
+  shot: GrappleShot | null = null;
+  private readonly anchor = new StaticAnchor();
   grappleCooldown = 0;
   /** Set on release, for tests and tuning: speed right after the last tow release. */
   lastReleaseSpeed = 0;
@@ -134,7 +171,7 @@ export class Player {
 
   /** Vertical speed in the world (m/s, up positive), including updraft lift while gliding. */
   get verticalSpeed(): number {
-    return this.state === 'gliding' ? this.glideSpeed * Math.sin(this.glidePitch) + this.air : this.velocity.y;
+    return this.state === 'gliding' ? this.glideSpeed * Math.sin(this.glidePitch) + this.air + this.stallSink : this.velocity.y;
   }
 
   get airborne(): boolean {
@@ -155,6 +192,11 @@ export class Player {
   onRebase(shift: Readonly<Vector3>): void {
     this.position.sub(shift);
     this.previous.sub(shift);
+    this.anchor.point.sub(shift);
+    if (this.shot) {
+      this.shot.start.sub(shift);
+      this.shot.tip.sub(shift);
+    }
   }
 
   /** Places the player standing at an absolute position (debug teleport, save restore). */
@@ -163,6 +205,9 @@ export class Player {
     this.previous.copy(this.position);
     this.velocity.set(0, 0, 0);
     this.tow = null;
+    this.shot = null;
+    this.stalled = false;
+    this.stallSink = 0;
     this.state = 'grounded';
     this.sailOpen = 0;
     this.unfurling = false;
@@ -225,11 +270,11 @@ export class Player {
     }
     this.queuedLook.set(0, 0);
 
-    // Grapple: from any state but recovery (D8).
-    if (input.consumePressed('grapple') && this.state !== 'recovering' && this.state !== 'towed' && this.grappleCooldown <= 0) {
-      const target = this.findGrappleTarget(view);
-      if (target) this.attach(target);
+    // Grapple (D8, D40): every press fires the rope, from any state but recovery.
+    if (input.consumePressed('grapple') && this.state !== 'recovering' && this.state !== 'towed' && this.grappleCooldown <= 0 && this.shot?.phase !== 'out') {
+      this.fireShot(view);
     }
+    this.stepShot(dt, input);
 
     // Sail animation follows the state.
     const sailTarget = this.unfurling || this.state === 'gliding' || this.state === 'towed' ? 1 : 0;
@@ -457,7 +502,9 @@ export class Player {
     this.bank = 0;
     this.keyBank = 0;
     this.mousePitch = 0;
-    this.stallRecovery = false;
+    this.stalled = false;
+    this.stallTime = 0;
+    this.stallSink = 0;
     this.flutterSink = 0;
   }
 
@@ -472,6 +519,8 @@ export class Player {
     if (input.consumePressed('jump')) {
       // Furl: drop into a fall carrying the current velocity.
       this.glideVelocity(this.velocity);
+      this.velocity.y += this.stallSink;
+      this.stallSink = 0;
       this.state = 'falling';
       this.unfurling = false;
       return;
@@ -491,17 +540,29 @@ export class Player {
     let target = trim + this.mousePitch + (pitchCmd > 0 ? pitchCmd * (maxUp - trim) : pitchCmd * (trim - maxDown));
     target = MathUtils.clamp(target, maxDown, maxUp);
 
-    // No hard stall: below the minimum speed the nose drops gently and speed rebuilds.
-    // Hysteresis: once below minSpeed, keep the nose down until speed is clearly back.
-    if (this.glideSpeed < gl.minSpeed) this.stallRecovery = true;
-    else if (this.glideSpeed > gl.minSpeed + gl.stallRecoveryMargin) this.stallRecovery = false;
-    if (this.stallRecovery) {
-      const deficit = Math.max(0, gl.minSpeed - this.glideSpeed);
-      const drop = Math.min(gl.noseDropMaxDeg, gl.noseDropMinDeg + deficit * gl.noseDropPerSpeedDeg) * DEG;
-      target = Math.min(target, trim - drop);
-      this.mousePitch = MathUtils.lerp(this.mousePitch, 0, 1 - Math.exp(-dt * 2));
+    // A real stall (D41): too slow and the sail stops flying. The nose falls whatever the input
+    // (further when diving, less when still pulling up), lift drains away, and the wings wobble.
+    // It ends once diving has rebuilt the airspeed. No protection stops the player getting here.
+    if (!this.stalled && this.glideSpeed < gl.minSpeed) {
+      this.stalled = true;
+      this.stallTime = 0;
+    } else if (this.stalled && this.glideSpeed >= gl.stallRecoverySpeed) {
+      this.stalled = false;
     }
-    const maxStep = gl.pitchRateDeg * DEG * dt;
+    let pitchRate = gl.pitchRateDeg;
+    if (this.stalled) {
+      this.stallTime += dt;
+      const nose = pitchCmd > 0 ? gl.stallMushNoseDeg : pitchCmd < 0 ? gl.stallDiveNoseDeg : gl.stallNoseDeg;
+      target = nose * DEG;
+      pitchRate = gl.stallPitchRateDeg;
+      // Let go of any held mouse pitch, so recovering does not pull straight back into a stall.
+      this.mousePitch = MathUtils.lerp(this.mousePitch, 0, 1 - Math.exp(-dt * 4));
+      this.stallSink = Math.max(-gl.stallMaxSink, this.stallSink - gl.stallLiftLoss * tuning.grounded.gravity * dt);
+      this.heading += Math.sin(this.stallTime * Math.PI * 2 * gl.stallWobbleHz * 0.5) * gl.stallYawWanderDeg * DEG * dt;
+    } else {
+      this.stallSink *= Math.exp(-dt / gl.stallSinkRecoveryTime);
+    }
+    const maxStep = pitchRate * DEG * dt;
     this.glidePitch += MathUtils.clamp(target - this.glidePitch, -maxStep, maxStep);
 
     // Bank: keys / stick set a bank angle and the turn rate follows from it (coordinated turn).
@@ -510,7 +571,8 @@ export class Player {
     const maxBankStep = gl.bankRateDeg * DEG * dt;
     this.keyBank += MathUtils.clamp(input.move.x * bankLimit - this.keyBank, -maxBankStep, maxBankStep);
     this.heading -= ((tuning.grounded.gravity * Math.tan(this.keyBank)) / Math.max(this.glideSpeed, gl.minSpeed)) * dt;
-    const rollTarget = MathUtils.clamp(this.keyBank + this.mouseYawRate * gl.autoRollGain, -bankLimit, bankLimit);
+    const wobble = this.stalled ? Math.sin(this.stallTime * Math.PI * 2 * gl.stallWobbleHz) * gl.stallWobbleDeg * DEG : 0;
+    const rollTarget = MathUtils.clamp(this.keyBank + this.mouseYawRate * gl.autoRollGain + wobble, -bankLimit, bankLimit);
     this.bank += MathUtils.clamp(rollTarget - this.bank, -maxBankStep, maxBankStep);
 
     // Energy: altitude ↔ speed.
@@ -532,7 +594,7 @@ export class Player {
     this.air = this.world.updrafts ? this.world.updrafts.sample(this.position) : 0;
     const v = this.glideVelocity(this.tmp2);
     const move = this.tmp.copy(v);
-    move.y += this.air + this.flutterSink;
+    move.y += this.air + this.flutterSink + this.stallSink;
     move.add(this.knockback);
     this.knockback.multiplyScalar(Math.exp(-dt * 3));
     const before = this.tmp3.copy(move);
@@ -556,38 +618,154 @@ export class Player {
     }
   }
 
-  // ───────────────────────── Grapple and tow ─────────────────────────
+  // ───────────────────────── Grapple and tow (D40) ─────────────────────────
 
-  /** The tow-able target the grapple would pick right now, or null (also used for the shimmer). */
-  findGrappleTarget(view: ViewInfo): Towable | null {
+  /** Where the rope leaves the wanderer (local). */
+  hand(out: Vector3): Vector3 {
+    return out.copy(this.position).addScaledVector(UP, tuning.grapple.handHeight);
+  }
+
+  /** The far end of the visible rope (local), or null with no rope out. */
+  ropeEnd(out: Vector3): Vector3 | null {
+    if (this.tow) return this.tow.target.getPoint(out);
+    if (this.shot) return out.copy(this.shot.tip);
+    return null;
+  }
+
+  /** Slack in the rope (m): 0 when taut. Drives the rope's sag. */
+  get ropeSlack(): number {
+    if (!this.tow) return 0;
+    const end = this.tow.target.getPoint(this.tmp3);
+    return Math.max(0, this.tow.ropeLength - end.distanceTo(this.hand(this.tmp2)));
+  }
+
+  /**
+   * The point the view's center is on, within grapple range (or the farthest point if nothing is
+   * hit), and the moving body that point belongs to, if any. Aims from the camera so what is under
+   * the screen center is what the rope goes for.
+   */
+  private aim(view: ViewInfo, outPoint: Vector3): GrappleBody | null {
     const gr = tuning.grapple;
-    const eye = this.tmp2.copy(this.position);
-    eye.y += tuning.camera.pivotHeight;
-    const cosCone = Math.cos(gr.coneDeg * DEG);
-    let best: Towable | null = null;
-    let bestDist = Infinity;
-    const p = this.tmp3;
+    const eye = this.hand(AIM_EYE);
+    const from = AIM_FROM.copy(view.origin ?? eye);
+    // Start level with the wanderer, so geometry between the camera and the player is ignored.
+    from.addScaledVector(view.forward, Math.max(0, AIM_TMP.subVectors(eye, from).dot(view.forward)));
+    const reach = gr.range + from.distanceTo(eye);
+    // Static geometry first; a car in front of it (within the aim assist) wins.
+    const wall = this.world.collision.raycast(from, view.forward, reach, this.hit) ? this.hit.distance : reach;
+    AIM_END.copy(from).addScaledVector(view.forward, wall);
+    let best = wall;
+    let body: GrappleBody | null = null;
     for (const t of this.world.towables) {
-      t.getPoint(p);
-      const to = p.sub(eye);
-      const dist = to.length();
-      if (dist > gr.range || dist < 0.5 || dist >= bestDist) continue;
-      if (to.dot(view.forward) / dist < cosCone) continue;
-      to.multiplyScalar(1 / dist);
-      if (this.world.collision.raycast(eye, to, dist - gr.lineOfSightSlack, this.hit)) continue;
-      best = t;
-      bestDist = dist;
+      const b = t as Partial<GrappleBody>;
+      if (!b.getSegment || b.hitRadius === undefined) continue;
+      b.getSegment(SEG_A, SEG_B);
+      const d = segmentDistance(from, AIM_END, SEG_A, SEG_B);
+      const along = d.s * wall;
+      if (d.distance <= b.hitRadius + gr.bodyAimAssist && along <= best) {
+        best = along;
+        body = t as GrappleBody;
+      }
     }
-    return best;
+    outPoint.copy(from).addScaledVector(view.forward, best);
+    return body;
+  }
+
+  /** The train car the rope would go for right now, or null (drives the candidate shimmer). */
+  findGrappleTarget(view: ViewInfo): Towable | null {
+    const body = this.aim(view, this.tmp3);
+    if (!body) return null;
+    return body.getPoint(this.tmp2).distanceTo(this.hand(this.tmp)) <= tuning.grapple.range + tuning.train.carLength ? body : null;
+  }
+
+  /** Fires the rope toward whatever is under the view's center. It always flies, hit or miss. */
+  private fireShot(view: ViewInfo): void {
+    this.aim(view, this.tmp3);
+    const hand = this.hand(this.tmp2);
+    const dir = new Vector3().subVectors(this.tmp3, hand);
+    const dist = dir.length();
+    if (dist < 1e-3) dir.copy(view.forward);
+    else dir.multiplyScalar(1 / dist);
+    // Fly a little past the aim point, so a moving car can still be met.
+    const start = hand.clone();
+    this.shot = { start, dir, length: 0, maxLength: Math.min(tuning.grapple.range, dist + tuning.grapple.bodyAimAssist * 2), phase: 'out', tip: start.clone() };
+  }
+
+  private stepShot(dt: number, input: ControlInput): void {
+    const shot = this.shot;
+    if (!shot) return;
+    const gr = tuning.grapple;
+    if (this.state === 'towed' || this.state === 'recovering') {
+      this.shot = null;
+      return;
+    }
+    if (shot.phase === 'out') {
+      if (!input.isDown('grapple')) {
+        shot.phase = 'back';
+      } else {
+        const prev = shot.length;
+        shot.length = Math.min(shot.maxLength, shot.length + gr.shotSpeed * dt);
+        SHOT_A.copy(shot.start).addScaledVector(shot.dir, prev);
+        SHOT_B.copy(shot.start).addScaledVector(shot.dir, shot.length);
+        shot.tip.copy(SHOT_B);
+        // Nearest hit along this step of the tip's flight: static geometry or a moving body.
+        let hitAt = Infinity;
+        let body: Towable | null = null;
+        const hand = this.hand(SHOT_HAND);
+        const seg = shot.length - prev;
+        if (seg > 0 && this.world.collision.raycast(SHOT_A, shot.dir, seg, this.hit)) {
+          const at = prev + this.hit.distance;
+          if (SHOT_HIT.copy(shot.start).addScaledVector(shot.dir, at).distanceTo(hand) >= gr.minRopeLength) hitAt = at;
+        }
+        const segLen = seg;
+        for (const t of this.world.towables) {
+          const b = t as Partial<GrappleBody>;
+          if (!b.getSegment || b.hitRadius === undefined) continue;
+          b.getSegment(SEG_A, SEG_B);
+          const d = segmentDistance(SHOT_A, SHOT_B, SEG_A, SEG_B);
+          const along = prev + d.s * segLen;
+          if (d.distance <= b.hitRadius + gr.bodyAimAssist && along < hitAt) {
+            hitAt = along;
+            body = t;
+          }
+        }
+        if (body) {
+          this.attach(body);
+          return;
+        }
+        if (hitAt < Infinity) {
+          this.anchor.point.copy(shot.start).addScaledVector(shot.dir, hitAt);
+          this.attach(this.anchor);
+          return;
+        }
+        if (shot.length >= shot.maxLength) shot.phase = 'back';
+      }
+    }
+    if (shot.phase === 'back') {
+      // Reel the tip back to the hand, wherever the hand has got to.
+      const hand = this.hand(SHOT_HAND);
+      const toHand = SHOT_A.subVectors(hand, shot.tip);
+      const d = toHand.length();
+      const step = gr.retractSpeed * dt;
+      if (d <= step) this.shot = null;
+      else shot.tip.addScaledVector(toHand, step / d);
+    }
   }
 
   private attach(target: Towable): void {
-    if (this.state === 'gliding') this.glideVelocity(this.velocity);
-    target.getPoint(this.tmp);
-    this.tow = { target, time: 0, ropeLength: Math.min(this.tmp.distanceTo(this.position), tuning.grapple.snapDistance) };
+    const gr = tuning.grapple;
+    if (this.state === 'gliding') {
+      this.glideVelocity(this.velocity);
+      this.velocity.y += this.stallSink + this.air;
+    }
+    const dist = target.getPoint(this.tmp).distanceTo(this.hand(this.tmp2));
+    this.tow = { target, time: 0, ropeLength: Math.max(dist, gr.minRopeLength) };
+    this.shot = null;
     this.state = 'towed';
     this.unfurling = false;
     this.skidTimer = 0;
+    this.stalled = false;
+    this.stallSink = 0;
   }
 
   private stepTowed(dt: number, input: ControlInput): void {
@@ -598,60 +776,89 @@ export class Player {
       return;
     }
     tow.time += dt;
-    const maxTime = tow.target.kind === 'whale' ? gr.whaleMaxAttachTime : gr.maxAttachTime;
-    const targetVel = tow.target.getVelocity(this.tmp2);
-    const point = tow.target.getPoint(this.tmp3);
+    const moving = tow.target.kind !== 'anchor';
+    const limit = !moving ? gr.swingMaxAttachTime : tow.target.kind === 'whale' ? gr.whaleMaxAttachTime : gr.maxAttachTime;
+    const targetVel = tow.target.getVelocity(TOW_VEL);
+    const point = tow.target.getPoint(TOW_POINT);
 
-    if (!input.isDown('grapple') || tow.time >= maxTime) {
+    if (!input.isDown('grapple') || (limit > 0 && tow.time >= limit)) {
       this.release(true, targetVel);
       return;
     }
-    const toTarget = point.sub(this.position);
+    const hand = this.hand(this.tmp2);
+    const toTarget = this.tmp3.subVectors(point, hand);
     const dist = toTarget.length();
-    if (dist > gr.snapDistance) {
+    if (moving && dist > gr.snapDistance) {
       this.release(false, targetVel);
       return;
     }
     toTarget.multiplyScalar(1 / Math.max(dist, 1e-6));
-
     const v = this.velocity;
-    // Match the target's velocity within velocityMatchTime (≈95% after it).
-    const k = 1 - Math.exp((-3 * dt) / gr.velocityMatchTime);
-    v.lerp(targetVel, k);
-
-    // The rope reels in to a trailing length and cannot stretch.
-    tow.ropeLength = Math.max(gr.trailLength, tow.ropeLength - gr.reelSpeed * dt);
-    if (dist > tow.ropeLength) {
-      v.addScaledVector(toTarget, (dist - tow.ropeLength) * gr.ropeStiffness * dt);
-      const separating = this.tmp.subVectors(v, targetVel).dot(toTarget);
-      if (separating < 0) v.addScaledVector(toTarget, -separating);
-    }
-
-    // Steering on the rope: A/D swing sideways, W/S drop and rise. The sail carries the weight (D8).
+    const g = tuning.grounded.gravity;
     const side = this.tmp.crossVectors(toTarget, UP);
-    if (side.lengthSq() > 1e-6) v.addScaledVector(side.normalize(), input.move.x * gr.towSteerAcceleration * dt);
-    v.y += -input.move.y * gr.towSteerAcceleration * dt;
+    const hasSide = side.lengthSq() > 1e-6;
+    if (hasSide) side.normalize();
+
+    if (moving) {
+      // The train drags you along: match its velocity (direction, climbs and drops included) fast,
+      // reel in to a trailing length, steer around it on the rope.
+      v.lerp(targetVel, 1 - Math.exp((-3 * dt) / gr.velocityMatchTime));
+      tow.ropeLength = Math.max(gr.trailLength, Math.min(tow.ropeLength, dist) - gr.reelSpeed * dt);
+      if (hasSide) v.addScaledVector(side, input.move.x * gr.towSteerAcceleration * dt);
+      v.y += -input.move.y * gr.towSteerAcceleration * dt - g * gr.towGravity * dt;
+    } else {
+      // A pendulum: gravity, a little drag, W/S reel in and out, A/D push across the swing.
+      v.y -= g * gr.swingGravity * dt;
+      v.multiplyScalar(Math.max(0, 1 - gr.swingDrag * dt));
+      tow.ropeLength = MathUtils.clamp(tow.ropeLength - input.move.y * gr.swingReelSpeed * dt, gr.minRopeLength, Math.max(gr.range, tow.ropeLength));
+      if (hasSide) v.addScaledVector(side, input.move.x * gr.swingSteerAcceleration * dt);
+    }
 
     this.air = this.world.updrafts ? this.world.updrafts.sample(this.position) : 0;
     this.moveAndCollide(this.tmp.copy(v).multiplyScalar(dt), this.contact);
     if (this.contact.grounded && v.y < 0) v.y = 0;
     if (this.contact.wallHit) this.slideAlong(v, this.contact.wallNormal);
+    this.constrainRope(point, targetVel, tow.ropeLength);
     input.consumePressed('jump');
   }
 
-  /** Lets go of the rope. With `bonus`, adds 20% of the target's speed (GDD 4); a snapped rope gives none (D7). */
+  /** The rope cannot stretch: pull back onto its length and drop any velocity away from the anchor. */
+  private constrainRope(point: Vector3, pointVel: Vector3, length: number): void {
+    const out = ROPE_OUT.subVectors(this.hand(this.tmp2), point);
+    const d = out.length();
+    if (d <= length || d < 1e-6) return;
+    out.multiplyScalar(1 / d);
+    const rel = this.velocity.dot(out) - pointVel.dot(out);
+    if (rel > 0) this.velocity.addScaledVector(out, -rel);
+    this.moveAndCollide(ROPE_PULL.copy(out).multiplyScalar(-(d - length)), ROPE_CONTACT);
+  }
+
+  /**
+   * Lets go. Momentum is kept as it is. From a moving target, `bonus` adds the slingshot: a share of
+   * the target's current velocity plus an upward kick (a snapped rope gives none, D7). Fast enough
+   * and the sail opens straight into a glide; otherwise the wanderer falls and Space unfurls.
+   */
   private release(bonus: boolean, targetVel: Vector3): void {
     const gr = tuning.grapple;
     const v = this.velocity;
-    const speed = v.length();
-    if (bonus && speed > 0.1) {
-      const boosted = Math.min(gr.releaseSpeedCap, speed + gr.releaseBonusFraction * targetVel.length());
-      v.setLength(Math.max(speed, boosted));
+    const moving = this.tow !== null && this.tow.target.kind !== 'anchor';
+    if (bonus && moving) {
+      const vy = targetVel.y < 0 ? targetVel.y * gr.slingshotDownward : targetVel.y;
+      v.x += targetVel.x * gr.slingshotFraction;
+      v.z += targetVel.z * gr.slingshotFraction;
+      v.y += vy * gr.slingshotFraction + gr.slingshotLift;
     }
+    if (v.length() > gr.releaseSpeedCap) v.setLength(gr.releaseSpeedCap);
     this.tow = null;
+    this.shot = null;
     this.grappleCooldown = gr.cooldown;
-    this.enterGlide(v, this.heading);
-    this.lastReleaseSpeed = this.glideSpeed;
+    if (v.length() >= gr.glideReleaseSpeed) {
+      this.enterGlide(v, this.heading);
+      this.lastReleaseSpeed = this.glideSpeed;
+    } else {
+      this.state = 'falling';
+      this.lastReleaseSpeed = v.length();
+    }
   }
 
   // ───────────────────────── Soft catch ─────────────────────────
@@ -672,6 +879,9 @@ export class Player {
     this.catchTimer = 0;
     this.caught = false;
     this.tow = null;
+    this.shot = null;
+    this.stalled = false;
+    this.stallSink = 0;
     this.unfurling = false;
     this.stumbleTimer = 0;
     this.flutterTimer = 0;
@@ -729,6 +939,7 @@ export class Player {
     }
     if (this.state === 'towed') {
       this.tow = null;
+      this.shot = null;
       this.grappleCooldown = tuning.grapple.cooldown;
       this.enterGlide(this.velocity, this.heading);
     }
@@ -780,6 +991,60 @@ interface SafeSample {
 const SAFE_TRAIL_MAX = 64;
 
 const SUB_CONTACT = emptyContact();
+const ROPE_CONTACT = emptyContact();
+const ROPE_OUT = new Vector3();
+const ROPE_PULL = new Vector3();
+const TOW_VEL = new Vector3();
+const TOW_POINT = new Vector3();
+const AIM_EYE = new Vector3();
+const AIM_FROM = new Vector3();
+const AIM_TMP = new Vector3();
+const AIM_END = new Vector3();
+const SEG_A = new Vector3();
+const SEG_B = new Vector3();
+const SHOT_HAND = new Vector3();
+const SHOT_A = new Vector3();
+const SHOT_B = new Vector3();
+const SHOT_HIT = new Vector3();
+
+/** Closest distance between segments p1–q1 and p2–q2, and the parameter `s` (0–1) on the first. */
+export function segmentDistance(p1: Vector3, q1: Vector3, p2: Vector3, q2: Vector3): { distance: number; s: number } {
+  const d1x = q1.x - p1.x, d1y = q1.y - p1.y, d1z = q1.z - p1.z;
+  const d2x = q2.x - p2.x, d2y = q2.y - p2.y, d2z = q2.z - p2.z;
+  const rx = p1.x - p2.x, ry = p1.y - p2.y, rz = p1.z - p2.z;
+  const a = d1x * d1x + d1y * d1y + d1z * d1z;
+  const e = d2x * d2x + d2y * d2y + d2z * d2z;
+  const f = d2x * rx + d2y * ry + d2z * rz;
+  let s = 0;
+  let t = 0;
+  if (a <= 1e-9 && e <= 1e-9) {
+    s = 0;
+    t = 0;
+  } else if (a <= 1e-9) {
+    t = MathUtils.clamp(f / e, 0, 1);
+  } else {
+    const c = d1x * rx + d1y * ry + d1z * rz;
+    if (e <= 1e-9) {
+      s = MathUtils.clamp(-c / a, 0, 1);
+    } else {
+      const b = d1x * d2x + d1y * d2y + d1z * d2z;
+      const denom = a * e - b * b;
+      s = denom > 1e-9 ? MathUtils.clamp((b * f - c * e) / denom, 0, 1) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) {
+        t = 0;
+        s = MathUtils.clamp(-c / a, 0, 1);
+      } else if (t > 1) {
+        t = 1;
+        s = MathUtils.clamp((b - c) / a, 0, 1);
+      }
+    }
+  }
+  const dx = rx + d1x * s - d2x * t;
+  const dy = ry + d1y * s - d2y * t;
+  const dz = rz + d1z * s - d2z * t;
+  return { distance: Math.sqrt(dx * dx + dy * dy + dz * dz), s };
+}
 const STEP_CONTACT = emptyContact();
 const STEP_PROBE = new Vector3();
 /** Center plus four points around the foot (x, z pairs, unit radius). */

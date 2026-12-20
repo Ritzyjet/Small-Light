@@ -20,6 +20,8 @@ export interface DebugPanelDeps {
   teleports: TeleportDef[];
   teleport(absolute: Vector3, yaw: number, glide?: boolean): void;
   launchGlide(): void;
+  /** Starts a glide beside the train, matching its heading, with the view on it. */
+  besideTrain(): void;
   triggerCatch(): void;
   stumble(): void;
   updrafts: UpdraftField;
@@ -45,12 +47,15 @@ export function createDebugPanel(deps: DebugPanelDeps): GUI {
   world.add(tp, 'target', deps.teleports.map((t) => t.label)).name('teleport to');
   world.add(tp, 'go').name('teleport');
   world.add(deps, 'launchGlide').name('launch cruise glide (300 m)');
+  world.add(deps, 'besideTrain').name('glide beside the train');
   const cam = { free: deps.freeCamera.get() };
   world.add(cam, 'free').name('free camera (F)').onChange((v: boolean) => deps.freeCamera.set(v)).listen();
   setInterval(() => (cam.free = deps.freeCamera.get()), 250);
   world.add(deps.updrafts, 'enabled').name('updrafts');
-  const train = deps.trains[0];
-  if (train) world.add(train, 'speed', 0, 60, 1).name('train speed (m/s)');
+  if (deps.trains.length > 0) {
+    world.add(tuning.train, 'crestSpeed', 5, 60, 1).name('train crest speed');
+    world.add(tuning.train, 'gravityScale', 0, 2, 0.05).name('train drop pull');
+  }
   world.add(tuning.origin, 'rebaseDistance', 500, 6000, 100).name('rebase distance (m)');
 
   const move = gui.addFolder('Movement');

@@ -179,15 +179,16 @@ export class Avatar {
   }
 
   private updateRope(player: Player, target: Vector3 | null): void {
-    if (player.state !== 'towed' || !target) {
+    if (!target) {
       this.rope.visible = false;
       return;
     }
     this.rope.visible = true;
     const hand = this.tmp2.set(0, 0.5, -0.2);
     this.body.localToWorld(hand);
+    // Taut on a load, a slight droop with slack, a light wave while the rope flies out.
     const dist = hand.distanceTo(target);
-    const sag = Math.min(4, dist * 0.04);
+    const sag = player.tow ? Math.min(dist * 0.25, 0.15 + player.ropeSlack * 0.5) : Math.min(2, dist * 0.02);
     for (let i = 0; i < ROPE_POINTS; i++) {
       const t = i / (ROPE_POINTS - 1);
       this.ropePositions[i * 3] = MathUtils.lerp(hand.x, target.x, t);

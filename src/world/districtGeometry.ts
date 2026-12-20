@@ -5,7 +5,7 @@ import type { Rng } from '../core/rng';
 import { tuning } from '../tuning';
 import type { DistrictDef, SolidDef, SolidMaterial, Vec3 } from './district';
 import { RailLoop } from './train';
-import { generateObstacles } from './obstacles';
+import { basisToDeg, generateObstacles, lineDistance, railDistance, updraftDistance } from './obstacles';
 
 /**
  * Turns district data into the full list of static solids (authored solids plus seeded ribs,
@@ -64,14 +64,7 @@ export function expandDistrict(def: DistrictDef, rng: Rng): ExpandedDistrict {
   const rails = def.rails.map((r) => new RailLoop(r));
   const railPos = new Vector3();
   const railTan = new Vector3();
-  const nearRail = (x: number, z: number, clearance: number) =>
-    def.rails.some((r) => {
-      const dx = Math.abs(x - r.center[0]);
-      const dz = z - r.center[2];
-      if (Math.abs(dz) <= r.halfLength) return Math.abs(dx - r.radius) < clearance;
-      const cz = dz > 0 ? r.halfLength : -r.halfLength;
-      return Math.abs(Math.hypot(x - r.center[0], dz - cz) - r.radius) < clearance;
-    });
+  const nearRail = (x: number, z: number, clearance: number) => railDistance(def, x, z) < clearance;
   const nearUpdraft = (x: number, z: number, clearance: number) =>
     def.updrafts.some((u) => Math.hypot(x - u.base[0], z - u.base[2]) < u.radius + clearance);
 
@@ -95,16 +88,23 @@ export function expandDistrict(def: DistrictDef, rng: Rng): ExpandedDistrict {
   if (def.obstacles) solids.push(...generateObstacles(def, def.obstacles, rng.fork('obstacles')));
 
   const t = tuning.chamber;
+  const railUp = new Vector3();
+  const railSide = new Vector3();
   rails.forEach((rail) => {
+    // The beam follows the track's climbs, drops and banking.
     const segments = Math.ceil(rail.length / t.beamSegmentLength);
     const step = rail.length / segments;
     for (let i = 0; i < segments; i++) {
-      rail.sample((i + 0.5) * step, railPos, railTan);
-      const yaw = MathUtils.radToDeg(Math.atan2(railTan.x, railTan.z));
+      const s = (i + 0.5) * step;
+      rail.sample(s, railPos, railTan);
+      rail.upAt(s, railUp);
+      railSide.crossVectors(railUp, railTan).normalize();
+      railUp.crossVectors(railTan, railSide).normalize();
+      const c = railPos.addScaledVector(railUp, -t.beamHeight / 2);
       beams.push({
-        center: [railPos.x, railPos.y - t.beamHeight / 2, railPos.z],
-        size: [t.beamWidth, t.beamHeight, step + 0.2],
-        rotationDeg: [0, yaw, 0],
+        center: [c.x, c.y, c.z],
+        size: [t.beamWidth, t.beamHeight, step + 0.4],
+        rotationDeg: basisToDeg(railSide, railUp, railTan),
         material: 'metal',
       });
     }
@@ -112,6 +112,9 @@ export function expandDistrict(def: DistrictDef, rng: Rng): ExpandedDistrict {
     for (let i = 0; i < pylons; i++) {
       rail.sample(i * rail.def.pylonSpacing, railPos, railTan);
       if (!onFloor(railPos.x, railPos.z, t.pylonSize)) continue;
+      // No pylon in a flight line's corridor or an updraft column: those stay clear.
+      if (def.obstacles?.lines.some((l) => lineDistance(l, railPos.x, railPos.z) < l.clearance + t.pylonSize)) continue;
+      if (updraftDistance(def, railPos.x, railPos.z) < t.pylonSize) continue;
       const h = railPos.y - t.beamHeight;
       solids.push({ center: [railPos.x, h / 2, railPos.z], size: [t.pylonSize, h, t.pylonSize], material: 'metal' });
     }

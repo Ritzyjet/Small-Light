@@ -45,7 +45,7 @@ export const tuning = {
 
   glide: {
     unfurlTime: 0.4,
-    /** The no-stall line (unchanged). */
+    /** Stall speed (D41). */
     minSpeed: 14,
     /** Playtest (D33): faster glide overall; GDD had 60 / 18 / 1.2 / 0.7. */
     maxSpeed: 75,
@@ -76,14 +76,23 @@ export const tuning = {
     mousePitchGain: 1,
     /** Bank (radians) per radian/second of mouse yaw rate. */
     autoRollGain: 0.35,
-    /** Below minSpeed the nose drops at least this far below trim... */
-    noseDropMinDeg: 18,
-    /** ...plus this many degrees per m/s of deficit... */
-    noseDropPerSpeedDeg: 2,
-    /** ...up to this much. */
-    noseDropMaxDeg: 35,
-    /** The nose stays down until speed is this far above minSpeed (no hovering at the edge). */
-    stallRecoveryMargin: 4,
+    /** D41: below minSpeed the sail stalls: lift is lost and the nose drops, whatever the input. */
+    /** Lift lost in a stall, as a share of gravity, building up to stallMaxSink (m/s down). */
+    stallLiftLoss: 0.7,
+    stallMaxSink: 18,
+    /** Where the nose falls to in a stall: neutral, diving (W), and still pulling up (S: a slow mush). */
+    stallNoseDeg: -40,
+    stallDiveNoseDeg: -65,
+    stallMushNoseDeg: -18,
+    stallPitchRateDeg: 160,
+    /** The stall ends once airspeed is back above this. */
+    stallRecoverySpeed: 20,
+    /** After recovery, the lost lift comes back over this long. */
+    stallSinkRecoveryTime: 0.6,
+    /** Wing-drop wobble while stalled (visual bank, degrees, and rate in Hz) and a small yaw wander. */
+    stallWobbleDeg: 18,
+    stallWobbleHz: 1.6,
+    stallYawWanderDeg: 25,
     /** A wall impact that leaves less airspeed than this drops into a fall. */
     furlBelowSpeed: 6,
   },
@@ -110,27 +119,55 @@ export const tuning = {
   },
 
   grapple: {
-    range: 120,
-    coneDeg: 12,
-    /** Time for the rope to bring the player to the target's velocity. */
-    velocityMatchTime: 2,
-    maxAttachTime: 20,
-    /** D7: the rope snaps beyond this distance. */
+    /** D40: fire a visible rope on every press; it ties onto any solid geometry or a train car. */
+    range: 160,
+    /** Rope tip speed going out, and coming back after a miss (m/s). */
+    shotSpeed: 420,
+    retractSpeed: 600,
+    /** The rope ties onto a car passing within this much of it (fast cars are hard to thread). */
+    bodyAimAssist: 4,
+    /** Hits on static geometry closer than this are ignored (no anchoring at your own feet). */
+    minRopeLength: 4,
+    /** Rope leaves from this high above the feet. */
+    handHeight: 1.3,
+    cooldown: 0.1,
+
+    /** Static anchors: a real pendulum swing under full gravity. */
+    swingGravity: 1,
+    /** Fraction of speed lost per second while swinging (a little air drag). */
+    swingDrag: 0.02,
+    /** W reels in, S lets out. */
+    swingReelSpeed: 14,
+    /** A/D push sideways across the swing. */
+    swingSteerAcceleration: 9,
+    /** No time limit on a static anchor (0 = none). */
+    swingMaxAttachTime: 0,
+
+    /** Moving targets: the rope drags the player to the target's velocity, direction included. */
+    velocityMatchTime: 0.8,
+    /** D42: raised from the GDD's 20 s so a ride can last from the lift hill to the bottom of the drop. */
+    maxAttachTime: 40,
+    /** D7: the rope to a moving target snaps beyond this distance. */
     snapDistance: 200,
-    releaseBonusFraction: 0.2,
-    releaseSpeedCap: 60,
-    cooldown: 1.5,
+    /** The rope reels in to this trailing length... */
+    trailLength: 25,
+    /** ...at this speed. */
+    reelSpeed: 25,
+    /** Share of gravity felt while towed (the open sail carries the rest). */
+    towGravity: 0,
+    towSteerAcceleration: 12,
     /** D3: whales get their own, longer limit. */
     whaleMaxAttachTime: 45,
-    /** Line of sight may be blocked this close to the target (its own surface). */
-    lineOfSightSlack: 6,
-    /** The rope reels in to this trailing length... */
-    trailLength: 30,
-    /** ...at this speed. */
-    reelSpeed: 8,
-    /** Pull per meter of over-length, per second. */
-    ropeStiffness: 2,
-    towSteerAcceleration: 6,
+
+    /** Release from a moving target: add this share of its current velocity (the slingshot)... */
+    slingshotFraction: 0.55,
+    /** ...plus this upward kick (m/s), so a release throws you into flight. */
+    slingshotLift: 10,
+    /** Share of the car's downward velocity the slingshot keeps (0: letting go mid-drop never throws you down). */
+    slingshotDownward: 0,
+    releaseSpeedCap: 100,
+    /** Letting go slower than this drops into a fall (Space unfurls); faster goes straight to a glide. */
+    glideReleaseSpeed: 12,
     /** Candidate shimmer pulses per second. */
     shimmerRate: 3,
   },
@@ -221,6 +258,18 @@ export const tuning = {
   },
 
   train: {
+    /** Coaster speed (D39): v² = crestSpeed² + 2·g·gravityScale·(top − height), capped at maxSpeed. */
+    crestSpeed: 30,
+    maxSpeed: 90,
+    gravityScale: 1,
+    /** Turns bank toward the felt force: 1 = fully coordinated, 0 = flat. */
+    bankFactor: 1,
+    maxBankDeg: 60,
+    /** Banking is averaged over this length of track so cars roll into turns. */
+    bankSmoothing: 60,
+    /** Track pre-sampling. */
+    trackSampleSpacing: 2,
+    trackArcDivisions: 8000,
     carLength: 22,
     carGap: 2,
     carHeight: 5,
@@ -260,6 +309,8 @@ export const tuning = {
     looseGap: 20,
     /** Cluster cross-beams sit at least this high. */
     beamMinHeight: 30,
+    /** Track outline spacing for clearance checks (m). */
+    trackOutlineSpacing: 20,
     /** Placement attempts per wanted obstacle before giving up. */
     placementAttempts: 12,
     /** Emissive strength of ring (beacon) surfaces. */
@@ -417,6 +468,10 @@ export const tuning = {
       minDiveSpeed: 55,
       minPullUpGain: 90,
       minCruiseGlideDistance: 4000,
+      /** D41 replaces "no stalls": a stall must be recoverable, quickly by diving. */
+      maxDiveStallRecoverySeconds: 3,
+      maxNeutralStallRecoverySeconds: 6,
+      maxStallAltitudeLoss: 150,
     },
     m4: { minFoundryTraverseSeconds: 180 },
   },
@@ -507,6 +562,11 @@ export const tuning = {
     speed: 40,
     fastMultiplier: 12,
     response: 6,
+  },
+
+  debug: {
+    /** "Glide beside the train": metres to the car's right, and above its roof. */
+    besideTrainOffset: [35, 20] as Range,
   },
 };
 

@@ -102,7 +102,7 @@ async function main(): Promise<void> {
   });
   origin.update(player.position);
 
-  const view: ViewInfo = { yaw: rig.yaw, forward: new Vector3(0, 0, -1) };
+  const view: ViewInfo = { yaw: rig.yaw, forward: new Vector3(0, 0, -1), origin: rig.camera.position };
   const updateView = () => {
     view.yaw = rig.yaw;
     rig.forward(view.forward);
@@ -153,6 +153,15 @@ async function main(): Promise<void> {
         else player.teleport(abs, yaw);
         rig.yaw = yaw;
         origin.update(freeCamera ? fly.position : player.position);
+      },
+      besideTrain: () => {
+        const car = physics.trains[0]?.cars[1];
+        if (!car) return;
+        const p = car.getPoint(new Vector3()).add(origin.offset);
+        const v = car.getVelocity(new Vector3());
+        const right = new Vector3(-v.z, 0, v.x).normalize();
+        player.startGlide(p.addScaledVector(right, tuning.debug.besideTrainOffset[0]).add(new Vector3(0, tuning.debug.besideTrainOffset[1], 0)), Math.max(tuning.glide.cruiseSpeed, v.length()), Math.atan2(-v.x, -v.z));
+        origin.update(player.position);
       },
       launchGlide: () => {
         player.startGlide(new Vector3(0, district.spawn.position[1] - 10, -110), tuning.glide.cruiseSpeed, 0);
@@ -216,7 +225,7 @@ async function main(): Promise<void> {
       const canGrapple = !freeCamera && player.state !== 'towed' && player.state !== 'recovering' && player.grappleCooldown <= 0;
       const candidate = canGrapple ? player.findGrappleTarget(view) : null;
       visuals.update(dt, time, candidate?.id ?? null);
-      avatar.update(dt, player, interp, player.tow ? player.tow.target.getPoint(ropeTarget) : null);
+      avatar.update(dt, player, interp, player.ropeEnd(ropeTarget));
       gust.update(dt);
       fade.set(player.catchFade);
       lighting.update(freeCamera ? null : interp);

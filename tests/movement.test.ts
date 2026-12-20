@@ -68,82 +68,36 @@ describe('M1 acceptance', () => {
     expect(Math.hypot(end.x - start.x, end.z - start.z)).toBeGreaterThanOrEqual(A.minCruiseGlideDistance);
   });
 
-  it('never stalls: holding full pull-up, speed always rebuilds', () => {
+  it('stalls are real but always recoverable (D41 replaces "no stalls"; details in grapple.test.ts)', () => {
+    // Holding full pull-up the whole time: it stalls, mushes, recovers, and never gets stuck.
     const h = makeHarness({ updrafts: false });
-    h.player.startGlide(new Vector3(0, 1500, -200), 6, 0, (40 * Math.PI) / 180);
-    h.input.move.set(0, -1); // hold S the whole time
-    let slowStreak = 0;
-    let worstStreak = 0;
+    h.player.startGlide(new Vector3(0, 1500, -200), tuning.glide.cruiseSpeed, 0);
+    h.input.move.set(0, -1);
+    let stalledFor = 0;
+    let longest = 0;
+    let stalls = 0;
     h.run(60, undefined, () => {
-      slowStreak = h.player.glideSpeed < tuning.glide.minSpeed ? slowStreak + h.dt : 0;
-      worstStreak = Math.max(worstStreak, slowStreak);
+      if (h.player.stalled && stalledFor === 0) stalls++;
+      stalledFor = h.player.stalled ? stalledFor + h.dt : 0;
+      longest = Math.max(longest, stalledFor);
     });
+    expect(stalls).toBeGreaterThan(0);
+    expect(longest).toBeLessThan(A.maxNeutralStallRecoverySeconds + 2);
     expect(h.player.state).toBe('gliding');
-    expect(worstStreak).toBeLessThan(3);
-    // Also from a mouse-held climb with no keys.
-    const h2 = makeHarness({ updrafts: false });
-    h2.player.startGlide(new Vector3(0, 1500, -200), 20, 0);
-    h2.player.queueLook(0, 2); // a big upward mouse pitch, then held
-    slowStreak = 0;
-    worstStreak = 0;
-    h2.run(60, undefined, () => {
-      slowStreak = h2.player.glideSpeed < tuning.glide.minSpeed ? slowStreak + h2.dt : 0;
-      worstStreak = Math.max(worstStreak, slowStreak);
-    });
-    expect(worstStreak).toBeLessThan(3);
   });
 
   it('grappling the train and releasing beats the unassisted cruise speed (D9)', () => {
     const h = makeHarness({ updrafts: false });
-    const train = h.physics.trains[0]!;
-    const car = train.cars[0]!;
-    // Glide alongside the lead car, 40 m off and 25 m above its roof.
-    const carAbs = car.getPoint(new Vector3()).add(h.origin.offset);
-    const carVel = car.getVelocity(new Vector3());
-    const side = new Vector3(carVel.z, 0, -carVel.x).normalize();
-    const startAbs = carAbs.clone().addScaledVector(side, 40).add(new Vector3(0, 25, 0));
-    h.player.startGlide(startAbs, tuning.glide.cruiseSpeed, Math.atan2(-carVel.x, -carVel.z));
-    h.aimAt(car.getPoint(new Vector3()).add(h.origin.offset));
-    h.input.hold('grapple');
-    h.run(h.dt * 2);
+    const car = h.physics.trains[0]!.cars[0]!;
+    h.glideBeside(car);
+    expect(h.grappleOnto(car)).toBe(true);
+    h.run(4);
     expect(h.player.state).toBe('towed');
-    h.run(8);
-    expect(h.player.state).toBe('towed');
-    const towedSpeed = h.player.speed;
     h.input.hold('grapple', false);
     h.run(h.dt * 2);
     expect(h.player.state).toBe('gliding');
-    expect(towedSpeed).toBeGreaterThan(train.speed * 0.9);
     expect(h.player.lastReleaseSpeed).toBeGreaterThan(tuning.glide.cruiseSpeed);
-    expect(h.player.lastReleaseSpeed).toBeGreaterThan(train.speed);
     expect(h.player.lastReleaseSpeed).toBeLessThanOrEqual(tuning.grapple.releaseSpeedCap + 1e-9);
-  });
-
-  it('the tow lets go after the maximum attach time and respects the cooldown', () => {
-    const h = makeHarness({ updrafts: false });
-    const car = h.physics.trains[0]!.cars[2]!;
-    const carAbs = car.getPoint(new Vector3()).add(h.origin.offset);
-    h.player.startGlide(carAbs.clone().add(new Vector3(30, 20, 0)), tuning.glide.cruiseSpeed, 0);
-    h.aimAt(carAbs);
-    h.input.hold('grapple');
-    h.run(h.dt * 2);
-    expect(h.player.state).toBe('towed');
-    h.run(tuning.grapple.maxAttachTime + 0.5, () => h.player.state !== 'towed');
-    expect(h.player.state).not.toBe('towed');
-    expect(h.player.grappleCooldown).toBeGreaterThan(0);
-  });
-
-  it('ignores targets outside the cone or range', () => {
-    const h = makeHarness({ updrafts: false });
-    const car = h.physics.trains[0]!.cars[0]!;
-    const carAbs = car.getPoint(new Vector3()).add(h.origin.offset);
-    h.player.startGlide(carAbs.clone().add(new Vector3(60, 10, 0)), tuning.glide.cruiseSpeed, 0);
-    h.aimAt(carAbs.clone().add(new Vector3(0, 60, 0))); // well above the cone
-    expect(h.player.findGrappleTarget(h.view)).toBeNull();
-    const far = makeHarness({ updrafts: false });
-    far.player.startGlide(carAbs.clone().add(new Vector3(200, 10, 0)), tuning.glide.cruiseSpeed, 0);
-    far.aimAt(carAbs);
-    expect(far.player.findGrappleTarget(far.view)).toBeNull();
   });
 });
 
@@ -241,12 +195,8 @@ describe('M1 recovery from every out-of-bounds case', () => {
     const h = makeHarness({ updrafts: false });
     const safe = standAt(h, new Vector3(0, 0, -1000));
     const car = h.physics.trains[0]!.cars[0]!;
-    const carAbs = car.getPoint(new Vector3()).add(h.origin.offset);
-    h.player.startGlide(carAbs.clone().add(new Vector3(30, 15, 0)), tuning.glide.cruiseSpeed, 0);
-    h.aimAt(carAbs);
-    h.input.hold('grapple');
-    h.run(h.dt * 2);
-    expect(h.player.state).toBe('towed');
+    h.glideBeside(car, 30, 15);
+    expect(h.grappleOnto(car)).toBe(true);
     h.player.startCatch(); // e.g. dragged past a bound
     settle(h);
     expect(h.player.tow).toBeNull();

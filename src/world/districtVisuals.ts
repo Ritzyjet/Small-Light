@@ -227,6 +227,8 @@ function buildTrainVisual(physics: DistrictPhysics) {
   const p = new Vector3();
   const tan = new Vector3();
   const up = new Vector3(0, 1, 0);
+  const side = new Vector3();
+  const basis = new Matrix4();
   const base = new Color(0x56607a);
   const lit = new Color(1.6, 1.25, 0.8);
   const c = new Color();
@@ -235,9 +237,12 @@ function buildTrainVisual(physics: DistrictPhysics) {
     mesh,
     update(time: number, highlight: string | null) {
       cars.forEach((car, i) => {
-        car.train.carTransform(car.index, p, tan);
+        // Cars pitch with the track and lean into banked turns.
+        car.train.carTransform(car.index, p, tan, up);
         p.sub(car.train.origin.offset);
-        q.setFromAxisAngle(up, Math.atan2(tan.x, tan.z));
+        side.crossVectors(up, tan).normalize();
+        up.crossVectors(tan, side).normalize();
+        q.setFromRotationMatrix(basis.makeBasis(side, up, tan));
         mesh.setMatrixAt(i, m.compose(p, q, s));
         const shimmer = car.id === highlight ? 0.35 + 0.35 * Math.sin(time * Math.PI * 2 * tuning.grapple.shimmerRate) : 0;
         mesh.setColorAt(i, c.copy(base).lerp(lit, Math.max(0, shimmer)));

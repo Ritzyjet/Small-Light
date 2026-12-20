@@ -103,21 +103,18 @@ export interface UpdraftDef {
   speed: number;
 }
 
-/** A closed "stadium" loop of rail: two straights joined by half circles. */
+/**
+ * A closed roller-coaster loop: a smooth curve through these control points (rail-top heights).
+ * Speed follows height (tuning.train), turns bank automatically.
+ */
 export interface RailLoopDef {
   id: string;
-  /** Center of the loop; y is the rail top height. */
-  center: Vec3;
-  /** Half the length of each straight, along z. */
-  halfLength: number;
-  /** Radius of the end curves; the straights sit at x = center ± radius. */
-  radius: number;
+  points: Vec3[];
   pylonSpacing: number;
   trains: TrainDef[];
 }
 
 export interface TrainDef {
-  speed: number;
   cars: number;
   /** Distance along the loop where the lead car starts. */
   start: number;

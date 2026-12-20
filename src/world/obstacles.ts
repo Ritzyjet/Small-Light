@@ -1,7 +1,8 @@
 import { Euler, MathUtils, Matrix4, Vector3 } from 'three';
 import type { Rng } from '../core/rng';
 import { tuning } from '../tuning';
-import type { DistrictDef, FlightLineDef, ObstacleFieldDef, SolidDef, Vec3 } from './district';
+import type { DistrictDef, FlightLineDef, ObstacleFieldDef, RailLoopDef, SolidDef, Vec3 } from './district';
+import { RailLoop } from './train';
 
 /**
  * Seeded obstacle field (playtest note 3): pillars, fins, weave clusters with cross-beams, hanging
@@ -10,20 +11,49 @@ import type { DistrictDef, FlightLineDef, ObstacleFieldDef, SolidDef, Vec3 } fro
  * and the rail loop, so the lift sources and the train stay usable.
  */
 
-/** Horizontal distance from (x, z) to the rail loop's center line, or Infinity with no rails. */
+/** Coarse x/z polylines of each track, built once per track definition. */
+const trackOutlines = new WeakMap<RailLoopDef, Float32Array>();
+function trackOutline(r: RailLoopDef): Float32Array {
+  let outline = trackOutlines.get(r);
+  if (!outline) {
+    const loop = new RailLoop(r);
+    const n = Math.ceil(loop.length / tuning.chamber.trackOutlineSpacing);
+    outline = new Float32Array((n + 1) * 2);
+    const p = new Vector3();
+    const t = new Vector3();
+    for (let i = 0; i <= n; i++) {
+      loop.sample((i / n) * loop.length, p, t);
+      outline[i * 2] = p.x;
+      outline[i * 2 + 1] = p.z;
+    }
+    trackOutlines.set(r, outline);
+  }
+  return outline;
+}
+
+/** Horizontal distance from (x, z) to the nearest track, or Infinity with no tracks. */
 export function railDistance(def: DistrictDef, x: number, z: number): number {
   let best = Infinity;
   for (const r of def.rails) {
-    const dx = Math.abs(x - r.center[0]);
-    const dz = z - r.center[2];
-    if (Math.abs(dz) <= r.halfLength) {
-      best = Math.min(best, Math.abs(dx - r.radius));
-    } else {
-      const cz = dz > 0 ? r.halfLength : -r.halfLength;
-      best = Math.min(best, Math.abs(Math.hypot(x - r.center[0], dz - cz) - r.radius));
+    const o = trackOutline(r);
+    for (let i = 0; i + 3 < o.length; i += 2) {
+      const ax = o[i]!;
+      const az = o[i + 1]!;
+      const abx = o[i + 2]! - ax;
+      const abz = o[i + 3]! - az;
+      const len2 = abx * abx + abz * abz;
+      const t = len2 > 0 ? MathUtils.clamp(((x - ax) * abx + (z - az) * abz) / len2, 0, 1) : 0;
+      best = Math.min(best, Math.hypot(x - (ax + abx * t), z - (az + abz * t)));
     }
   }
   return best;
+}
+
+/** Euler degrees (XYZ) for a box whose local x, y, z axes are the given unit vectors. */
+export function basisToDeg(x: Vector3, y: Vector3, z: Vector3): Vec3 {
+  basis.makeBasis(x, y, z);
+  euler.setFromRotationMatrix(basis, 'XYZ');
+  return [deg(euler.x), deg(euler.y), deg(euler.z)];
 }
 
 /** Horizontal distance from (x, z) to the nearest updraft column's edge (negative inside). */
@@ -150,6 +180,7 @@ export function generateObstacles(def: DistrictDef, field: ObstacleFieldDef, rng
       samplePath(line, d, pos, dir);
       if (pos.y - line.ringRadius < t.ringFloorClearance) continue;
       if (updraftDistance(def, pos.x, pos.z) < line.ringRadius) continue;
+      if (railDistance(def, pos.x, pos.z) < line.ringRadius + field.railClearance) continue;
       out.push(...ringSolids(pos, dir, line.ringRadius, line.ringTube));
     }
     if (!line.flank) continue;

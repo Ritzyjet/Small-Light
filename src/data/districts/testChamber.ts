@@ -142,12 +142,31 @@ export const testChamber = defineDistrict({
 
   rails: [
     {
-      id: 'loop',
-      center: [0, 35, -2900],
-      halfLength: 1700,
-      radius: 800,
+      // A roller coaster around the chamber: a lift hill on the east side, a 460 m drop, banked
+      // sweeps at the far end, a run low over the chasm on the west side, and a dive back home.
+      id: 'coaster',
+      points: [
+        [900, 120, -700],
+        [1200, 380, -1500],
+        [1150, 520, -2250],
+        [980, 50, -2750],
+        [1180, 300, -3250],
+        [900, 440, -3900],
+        [1150, 70, -4500],
+        [1000, 160, -5500],
+        [300, 150, -6050],
+        [-600, 350, -5900],
+        [-1200, 80, -5200],
+        [-1000, 300, -4300],
+        [-1250, 45, -3400],
+        [-900, 260, -2500],
+        [-1200, 140, -1700],
+        [-700, 400, -1000],
+        [-200, 90, -600],
+        [400, 60, -520],
+      ],
       pylonSpacing: 120,
-      trains: [{ speed: 35, cars: 5, start: 0 }],
+      trains: [{ cars: 5, start: 0 }],
     },
   ],
 
@@ -161,7 +180,7 @@ export const testChamber = defineDistrict({
     { label: 'Cliff edge', position: [0, CLIFF_TOP, -90], yawDeg: 0 },
     { label: 'Steps and ramps', position: [90, CLIFF_TOP, 175], yawDeg: 0 },
     { label: 'Cliff foot updraft', position: [40, 0, -330], yawDeg: 0 },
-    { label: 'Under the rail', position: [760, 0, -2000], yawDeg: 90 },
+    { label: 'Under the big drop', position: [1060, 0, -2900], yawDeg: 0 },
     { label: 'Chasm edge', position: [0, 0, -3170], yawDeg: 0 },
     { label: 'Slalom start', position: [280, 250, -820], yawDeg: 0, glide: true },
     { label: 'Cable curtain start', position: [330, 200, -3330], yawDeg: 0, glide: true },
