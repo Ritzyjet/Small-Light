@@ -84,6 +84,17 @@ Choices made where the design document (`Small Light — Game Design Document.md
 | D52 | Wall run rush | A run speeds up like a dive: +6 m/s² (+5 more with W), S brakes, cap 65 m/s. Wind, speed streaks and FOV treat a run as 1.7× its speed, so a wall run rushes like a fast dive. | Playtest: the wall run should have the same wind effect and build speed like a dive. |
 | D53 | Dense, vertical chamber | The obstacle field adds 34 stepped mesas (1–4 tiers, up to about 650 m), 60 floating islands (120–1000 m up, half with a block on top) and 30 blocks hanging from the fog (bottoms 550–1150 m); pillars 120, fins 55, clusters 14, cables 180. Eight more updrafts (fourteen in all). Two more rail loops (round the spire through its updraft, and over the far floor) and a second train on the coaster: six trains. Flight lines, updraft columns and every track stay clear (tested for three seeds). | Playtest: more updrafts, more trains, way less open space, more vertical topography. |
 
+## GDD 1.1 conflicts (sections 4a, 9, 14)
+
+`Small Light — Game Design Document1.1.md` rewrites sections 4, 4a, 9 and 14 to match the as-built movement. Checked against `master` at `ec77e4b`, it matches D33–D53 everywhere except the rows below. Section 9 matches D36. Section 14's M1 stall criteria match D50 and are tested.
+
+| # | Topic | Decision | Why |
+| --- | --- | --- | --- |
+| D54 | Seed scope vs. obstacles | Conflict with D11 and GDD 4a, which say `?seed=` changes detail only and collision stays fixed. The obstacle field (D37, D53) is placed by the seeded RNG, so the seed moves pillars, mesas, islands and blocks you can hit. Ruling: keep it while the chamber is a movement toy; when obstacles meet hand-placed content (chalk, nodes, saves), fix their layout to a constant seed. | The scatter was built as seeded variety for playtesting; D11 protects hand-placed content and saves, which the chamber does not have yet. |
+| D55 | Updraft speed range | `tuning.updraft.speed` still reads [8, 14] (the GDD 4 value). Live updrafts take their speed from district data (22–28 m/s, D44), and no code reads the range. GDD 4a's +22 to +28 is right. Ruling: change the tuning range to [22, 28] so the file states the live value. | A stale number in `tuning.ts` contradicts GDD 4a's claim that the tuning file holds every live value. |
+| D56 | `movement-v1` tag | GDD 4a says M0 and M1 are tagged `movement-v1`; no such tag exists locally or on GitHub. Ruling: tag the commit the user names as final movement. | The tag is referenced but missing. |
+| D57 | Which file is the spec | `CLAUDE.md` and this file still point to `Small Light — Game Design Document.md` (version 1.0); version 1.1 is a separate, untracked file. Ruling: 1.1 is the spec. It should replace 1.0 under the original file name, so the links stay valid. | Two spec files will drift. |
+
 ## Technical decisions
 
 | # | Topic | Decision | Why |
