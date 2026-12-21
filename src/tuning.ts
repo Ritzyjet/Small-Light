@@ -632,7 +632,16 @@ export const tuning = {
     light: { perCell: 70, size: [0.6, 1.8] as Range, warmColor: 0xffb070, coolColor: 0x9fd8ff, paleColor: 0xffe0a0 },
     panel: { size: [5, 12] as Range, depth: [0.3, 1.4] as Range, coverage: 0.4, patch: [3, 7] as [number, number], major: 0.25 },
     /** Straylight windows on cluster parts: a grid of cells (m), the share lit, their color. */
-    windows: { cell: [3.2, 2.6] as [number, number], size: [0.55, 0.42] as [number, number], lit: 0.24, color: 0xffc88a, intensity: 1.8 },
+    windows: {
+      cell: [3.2, 2.6] as [number, number],
+      size: [0.55, 0.42] as [number, number],
+      lit: 0.24,
+      color: 0xffc88a,
+      intensity: 1.8,
+      /** D163: share of lit windows with a figure in them (0 in the story; Lantern City sets it), its drift rate range (Hz). */
+      figures: 0,
+      figureRate: [0.04, 0.14] as Range,
+    },
     /** Dormant shades: huge forms, medium kit and panels vary between these factors of the palette color. */
     shade: [0.75, 1.25] as Range,
     lightIntensity: 2.4,
@@ -1158,7 +1167,7 @@ export const tuning = {
         // Lantern City's fog hides almost everything past ~2.5 km (D138): huge forms are drawn only that far.
         radii: { low: { huge: 2000 }, medium: { huge: 2600 }, high: { huge: 3200 } },
         // Amber windows (the palette's), more of them lit.
-        windows: { color: 0xffb02e, lit: 0.3, intensity: 1.6 },
+        windows: { color: 0xffb02e, lit: 0.3, intensity: 1.6, figures: 0.28 },
       },
     },
     run: {
@@ -1375,6 +1384,8 @@ export const tuning = {
       blade: { width: [3, 6] as Range, height: [10, 26] as Range, out: [1, 3] as Range },
       billboard: { width: [18, 42] as Range, height: [7, 16] as Range },
       pictogram: [5, 9] as Range,
+      /** D164: this share of blade signs is solid, so the rope ties onto it (picked from the sign's seed). */
+      grappleSignShare: 0.15,
       signIntensity: 2.4,
       /** At most this many sign quads drawn (trials doc, The living city). */
       maxSigns: 600,
@@ -1532,6 +1543,33 @@ export const tuning = {
        * `tries` times. Billboard panels down each flank (a share of the length and height), drawn as
        * signs, within `drawRange` m.
        */
+      /**
+       * People (D162): figures stand on bridges, ledges, landmark girders and roofs (densities in
+       * src/data/city/crowds.ts). At most `maxPeople` drawn (train riders included), nearest first: the
+       * model within `nearRange` m, flat silhouettes to `farRange`, none beyond. A `paceShare` walk to
+       * and fro up to `paceDistance` m at `paceSpeed` m/s; within `turnRange` m they turn toward the glider.
+       */
+      crowds: {
+        maxPeople: 4000,
+        nearRange: 80,
+        farRange: 250,
+        height: [1.55, 1.9] as Range,
+        width: [0.42, 0.55] as Range,
+        paceShare: 0.2,
+        paceDistance: [1, 4] as Range,
+        paceSpeed: 0.9,
+        turnRange: 40,
+        /** Turned fully toward the glider within this (m), blending out to turnRange. */
+        turnFull: 22,
+        /** Idle glances: yaw swing (radians) and rate (Hz). */
+        glance: 0.35,
+        glanceRate: 0.07,
+        /** Space between figures and the ends and edges of what they stand on (m). */
+        margin: 1,
+        /** Coats: muted colors, kept dark so figures read as silhouettes against the light. */
+        coatColors: [0x2a2430, 0x33281f, 0x1f2a33, 0x3a2a2e, 0x262626, 0x30343a] as number[],
+        silhouetteColor: 0x0a0810,
+      },
       blimps: {
         size: [22, 20, 70] as [number, number, number],
         speed: 7,

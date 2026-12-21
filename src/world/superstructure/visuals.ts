@@ -276,6 +276,12 @@ function greebleGeometry(): BufferGeometry {
  * them lit, dim while dormant and full once awake. Computed in the shader from the part's own
  * scaled local position, so they hold still under the floating origin.
  */
+/**
+ * D163: shared by every window material: wall time (s) and the window figures (share, drift rate
+ * range in Hz). main.ts sets them each frame from tuning, so the sliders apply live.
+ */
+export const windowClock = { winTime: { value: 0 }, winFigures: { value: [0, 0, 0] } };
+
 function applyWindows(material: MeshStandardMaterial): MeshStandardMaterial {
   const w = tuning.superstructure.windows;
   const uniforms = {
@@ -283,6 +289,7 @@ function applyWindows(material: MeshStandardMaterial): MeshStandardMaterial {
     winSize: { value: [w.size[0], w.size[1]] },
     winLit: { value: w.lit },
     winColor: { value: new Color(w.color).multiplyScalar(w.intensity) },
+    ...windowClock,
   };
   const previous = material.onBeforeCompile.bind(material);
   const previousKey = material.customProgramCacheKey.bind(material);
@@ -310,6 +317,8 @@ function applyWindows(material: MeshStandardMaterial): MeshStandardMaterial {
         uniform vec2 winSize;
         uniform float winLit;
         uniform vec3 winColor;
+        uniform float winTime;
+        uniform vec3 winFigures;
         varying vec3 vWinLocal;
         varying vec3 vWinNormal;
         varying vec2 vWin;
@@ -330,7 +339,21 @@ function applyWindows(material: MeshStandardMaterial): MeshStandardMaterial {
           #else
             float winWake = 0.0;
           #endif
-          totalEmissiveRadiance += winColor * inside * lit * vWin.x * mix( 0.35, 1.0, winWake );
+          // D163: someone in a share of the lit windows, drifting slowly across it (head and shoulders).
+          float fig = 0.0;
+          if ( winFigures.x > 0.0 && lit * inside > 0.5 ) {
+            float h2 = winHash( vec3( cell.yx, vWin.y * 13.0 + 5.0 ) );
+            if ( h2 < winFigures.x ) {
+              vec2 wm = winCell * winSize;
+              vec2 wp = ( ( f - 0.5 ) / winSize + 0.5 ) * wm;
+              float rate = mix( winFigures.y, winFigures.z, h2 / winFigures.x );
+              float x = wm.x * ( 0.5 + 0.3 * sin( winTime * rate * 6.2832 + h2 * 40.0 ) );
+              float head = step( length( wp - vec2( x, wm.y * 0.62 ) ), 0.13 );
+              float body = step( abs( wp.x - x ), 0.23 ) * step( wp.y, wm.y * 0.47 );
+              fig = max( head, body );
+            }
+          }
+          totalEmissiveRadiance += winColor * inside * lit * ( 1.0 - 0.88 * fig ) * vWin.x * mix( 0.35, 1.0, winWake );
         }`,
       );
   };
@@ -372,6 +395,8 @@ export class SuperstructureVisuals {
   private readonly signSources = new Map<string, { st: CellState; prims: Prim[] }>();
   private readonly signShown = new Map<string, number>();
   private signsDirty = false;
+  /** D162: told when a cell part is shown (its prims) or hidden (null): Lantern City's crowds stand on them. */
+  onPart: ((id: string, part: 'h' | 'm' | 's', i: number, j: number, k: number, prims: readonly Prim[] | null) => void) | null = null;
 
   constructor(
     scene: Scene,
@@ -676,6 +701,7 @@ export class SuperstructureVisuals {
       st.panels = new Int8Array(content.patches.length).fill(-1);
     }
     st[part] = true;
+    this.onPart?.(id, part, st.i, st.j, st.k, prims);
   }
 
   private hide(st: CellState, part: 'h' | 'm' | 's'): void {
@@ -691,6 +717,7 @@ export class SuperstructureVisuals {
       st.panels = null;
     }
     st[part] = false;
+    this.onPart?.(id, part, st.i, st.j, st.k, null);
   }
 
   /** Panel patches: three levels of detail by distance to each patch. */

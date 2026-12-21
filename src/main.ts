@@ -37,7 +37,7 @@ import { fillTestVolumes, updateWakeUniforms } from './wake/wakeMaterial';
 import { NodeVisuals } from './wake/nodeVisuals';
 import { WakeSounds } from './audio/wakeSounds';
 import { NodeHums } from './audio/nodeHum';
-import { SuperstructureVisuals } from './world/superstructure/visuals';
+import { SuperstructureVisuals, windowClock } from './world/superstructure/visuals';
 import { applyWake } from './wake/wakeMaterial';
 import { HazeLayers } from './render/haze';
 import { DriftParticles } from './render/particles';
@@ -125,6 +125,8 @@ async function main(): Promise<void> {
   const livingVisuals = world.living ? new LivingVisuals(scene, world.living, origin, world.trains) : null;
   // Blimp billboards are sign quads: the cells' signs leave room for them under the 600 budget.
   if (livingVisuals && superVisuals) superVisuals.signReserve = livingVisuals.blimps.signQuads;
+  // D162: people stand on the cells' bridges, ledges, girders and roofs as they stream in.
+  if (livingVisuals && superVisuals) superVisuals.onPart = (id, part, i, j, k, prims) => livingVisuals.crowds.setPart(id, part, i, j, k, prims);
   const nodeVisuals = new NodeVisuals(scene, wake, origin, (districts.find((d) => d.nodes?.length) ?? districts[0]!).palette);
 
   // The child's trail (GDD 10) and small doors (GDD 6). Doors that were opened stay open.
@@ -527,7 +529,10 @@ async function main(): Promise<void> {
       // Signs breathe, scroll and flicker (T3, D154); Reduce motion holds them to a slow breath.
       signClock.uSignTime.value = time;
       signClock.uSignMotion.value = playerCamera.reduceMotion ? 0 : 1;
-      livingVisuals?.update(rig.camera.position, alpha / tuning.sim.hz);
+      const wf = tuning.superstructure.windows;
+      windowClock.winTime.value = time;
+      windowClock.winFigures.value = [wf.figures, wf.figureRate[0], wf.figureRate[1]];
+      livingVisuals?.update(rig.camera.position, alpha / tuning.sim.hz, freeCamera ? null : interp);
       haze?.update(rig.camera.position);
       particles?.update(rig.camera.position, time, freeCamera ? 0 : player.draftLift, dt);
       const sh = tuning.wake.shaft;

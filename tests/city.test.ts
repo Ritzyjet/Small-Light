@@ -306,6 +306,8 @@ describe('the reserved ring hue (trials doc, Rings: Reserved color; D122)', () =
 
   it('no city light, sign color, window, fog, tint or district color uses it', () => {
     for (const hex of CITY_LIGHTS) expect(hexIn(hex), hex.toString(16)).toBe(false);
+    // People's coats and silhouettes (D162).
+    for (const hex of [...T.living.crowds.coatColors, T.living.crowds.silhouetteColor]) expect(hexIn(hex), hex.toString(16)).toBe(false);
     for (const t of TIERS) {
       for (const [k, v] of Object.entries(t.fog)) if (k !== 'height' && k !== 'density') expect(hexIn(v), `${t.id} fog ${k}`).toBe(false);
       expect(inBand(...t.tint), `${t.id} tint`).toBe(false);

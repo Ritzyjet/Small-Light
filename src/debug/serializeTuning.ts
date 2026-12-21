@@ -3,7 +3,7 @@ import { tuning } from '../tuning';
 type Node = Record<string, unknown>;
 
 /** Keys whose numbers are hex colors (shown as color pickers, copied as 0x…). */
-export const COLOR_KEY = /(^|[a-z])(color|Color)$|^emissive$/;
+export const COLOR_KEY = /(^|[a-z])(color|Color)s?$|^emissive$/;
 
 /** The values as a TypeScript object literal, ready to paste over the object in tuning.ts. */
 export function serializeTuning(value: unknown = tuning, key = '', indent = ''): string {

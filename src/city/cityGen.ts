@@ -163,6 +163,8 @@ export function generateCityCell(ctx: GenContext, i: number, j: number, k: numbe
     const p = pict ? s.billboard(r2.range(c.pictogram), r2.range(c.pictogram), 2) : s.blade(r2.range(c.blade.width), r2.range(c.blade.height), r2.range(c.blade.out));
     p.seed = Math.floor(r2.next() * 65536);
     p.tint = colorOf(r2, c.signIntensity);
+    // D164: a few blade signs are solid, so the rope ties onto them (from the seed: no extra draw).
+    if (!pict && (p.seed % 1000) / 1000 < c.grappleSignShare) p.collide = true;
     dress(p);
   }
   // Small lights on the walls.
