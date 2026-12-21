@@ -52,7 +52,7 @@ function makeTrial(seed = 'small-light') {
     origin,
     player,
     avatar: { setGlow: () => undefined },
-    movers: world.movers,
+    carriers: world.carriers,
     onRestart: () => {
       world.superstructure!.update(player.position, Infinity);
       origin.update(player.position);

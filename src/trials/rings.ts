@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { tuning } from '../tuning';
-import type { Mover } from '../world/movers';
+import type { Carrier } from '../world/carrier';
 import type { RingDef, TrialsLayout } from './layout';
 import { ringRadius } from './layout';
 
@@ -20,7 +20,8 @@ export interface LiveRing {
   readonly normal: Vector3;
   readonly prevCenter: Vector3;
   readonly prevNormal: Vector3;
-  readonly mover: Mover | null;
+  /** What a moving ring rides (null for a static ring). */
+  readonly mover: Carrier | null;
   /** Taken this run. */
   taken: boolean;
 }
@@ -48,9 +49,10 @@ export function crossesDisc(a0: Vector3, a1: Vector3, n0: Vector3, n1: Vector3, 
 export class TrialRings {
   readonly rings: LiveRing[];
 
-  constructor(layout: TrialsLayout, movers: readonly Mover[]) {
+  constructor(layout: TrialsLayout, carriers: readonly Carrier[]) {
+    const byId = new Map(carriers.map((c) => [c.id, c]));
     this.rings = layout.rings.map((def) => {
-      const mover = def.anchor ? (movers.find((m) => m.id === def.anchor!.mover) ?? null) : null;
+      const mover = def.anchor ? (byId.get(def.anchor.mover) ?? null) : null;
       if (def.anchor && !mover) throw new Error(`ring ${def.id}: no mover ${def.anchor.mover}`);
       const ring: LiveRing = {
         def,
@@ -106,6 +108,8 @@ export class TrialRings {
   private pose(r: LiveRing): void {
     if (!r.mover) return;
     r.mover.center(r.center).add(rel0.set(...r.def.position));
-    r.mover.heading(r.normal);
+    // A ring rides facing along its carrier's travel, unless its data fixes the way it faces.
+    if (r.def.anchor?.normal) r.normal.set(...r.def.anchor.normal).normalize();
+    else r.mover.heading(r.normal);
   }
 }

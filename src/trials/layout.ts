@@ -22,8 +22,11 @@ export interface RingDef {
   normal: Vec3;
   /** Defaults to the type's radius. */
   radius?: number;
-  /** Moving rings ride a mover (a barge or weight, by its id); the normal follows its heading. */
-  anchor?: { mover: string };
+  /**
+   * Moving rings ride a carrier (a barge or weight, a train car, an elevator cab or a drone, by its
+   * id); the normal follows its heading unless `normal` fixes it (T3).
+   */
+  anchor?: { mover: string; normal?: Vec3 };
 }
 
 /** Where a run starts: the Launch Ledge's walkable top (the clock waits until you leave it). */

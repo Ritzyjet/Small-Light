@@ -1,5 +1,6 @@
 import { cityLandmarks } from '../../city/landmarks';
 import { cityRings } from '../../city/ringGen';
+import { cityLiving } from '../../living/layout';
 import { ringClearances } from '../../trials/layout';
 import type { TrialsLayout } from '../../trials/layout';
 import { tuning } from '../../tuning';
@@ -14,9 +15,11 @@ import { defineDistrict } from '../../world/district';
 
 const landmarks = cityLandmarks();
 const rings = cityRings().rings;
+/** T3: traffic, rail loops, elevators and crowds, and the moving rings riding them. */
+export const livingLayout = cityLiving();
 
 /** The city's trial layout: the Launch Ledge and every ring (IDs stable forever). */
-export const cityLayout: TrialsLayout = { launch: landmarks.launch, rings, city: { landmarks: landmarks.list } };
+export const cityLayout: TrialsLayout = { launch: landmarks.launch, rings: [...rings, ...livingLayout.rings], city: { landmarks: landmarks.list } };
 
 export const lanternCity = defineDistrict({
   id: 'lantern-city',
@@ -47,7 +50,7 @@ export const lanternCity = defineDistrict({
     generator: 'city',
     deepDraft: tuning.trials.city.deepDraft,
     lines: [],
-    clear: [...landmarks.clear, ...ringClearances(rings)],
+    clear: [...landmarks.clear, ...ringClearances(rings), ...livingLayout.clear],
   },
   neverWakes: true,
   solids: landmarks.solids.map((b) => ({ center: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2] as [number, number, number], size: [b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0] as [number, number, number], material: 'metal' as const })),

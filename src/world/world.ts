@@ -17,6 +17,9 @@ import { CellStreamer } from './superstructure/streamer';
 import { makeGenContext } from './superstructure/cellGen';
 import { superstructureKeepOuts } from './superstructure/keepOuts';
 import type { CapsuleContact, RayHit } from './collision';
+import type { Carrier } from './carrier';
+import { LivingCity } from '../living/living';
+import type { LivingLayout } from '../living/layout';
 
 /** Several static colliders as one: capsules resolve against each, rays return the nearest hit. */
 export class UnionCollider implements Collider {
@@ -59,6 +62,8 @@ export interface WorldDef {
   deepDraft?: number;
   /** Glide Trials (glide-trials branch): the rings and the Launch Ledge. Present: this world is a trial. */
   trials?: TrialsLayout;
+  /** Lantern City's moving life (T3): traffic, trains, elevators, people. */
+  living?: LivingLayout;
 }
 
 export interface World {
@@ -81,6 +86,11 @@ export interface World {
   updrafts: UpdraftField;
   trains: Train[];
   movers: Mover[];
+  /** T3: the living city (traffic, elevators, people), or null. */
+  living: LivingCity | null;
+  /** Everything a moving ring can ride: movers, train cars and the living city's vehicles and cabs. */
+  carriers: Carrier[];
+  /** What the rope can tie onto: the districts' own, then the living bodies near the wanderer (T3). */
   towables: Towable[];
   /** Union of the districts' bounds: leaving it triggers the soft catch. */
   boundsMin: Vector3;
@@ -90,7 +100,8 @@ export interface World {
   readonly closedDoors: ReadonlySet<string>;
   /** Stops a door panel blocking (rebuilds the collision). Returns false if it was already open. */
   openDoor(id: string): boolean;
-  fixedUpdate(dt: number): void;
+  /** Steps everything that moves; `focus` (the wanderer, local) picks the living bodies offered to the rope. */
+  fixedUpdate(dt: number, focus?: Vector3): void;
 }
 
 export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng, seed = 'small-light'): World {
@@ -120,6 +131,9 @@ export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng, seed
   const platforms = districts.flatMap((d) => d.platforms);
   const bomberLines = districts.flatMap((d) => d.bomberLines);
   const movers = districts.flatMap((d) => d.movers);
+  const living = def.living ? new LivingCity(def.living, origin, seed) : null;
+  const towables = districts.flatMap((d) => d.towables);
+  const fixedTowables = towables.length;
   const min = new Vector3(Infinity, Infinity, Infinity);
   const max = new Vector3(-Infinity, -Infinity, -Infinity);
   for (const d of districts) {
@@ -143,7 +157,9 @@ export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng, seed
     ),
     trains,
     movers,
-    towables: districts.flatMap((d) => d.towables),
+    living,
+    carriers: [...movers, ...trains.flatMap((t) => t.cars), ...(living?.carriers ?? [])],
+    towables,
     // No floor, no ceiling, no walls: a superstructure world has no bounds (D99).
     boundsMin: superstructure ? new Vector3(-Infinity, -Infinity, -Infinity) : min,
     boundsMax: superstructure ? new Vector3(Infinity, Infinity, Infinity) : max,
@@ -154,8 +170,12 @@ export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng, seed
       collision.setGeometry(geometry());
       return true;
     },
-    fixedUpdate(dt) {
+    fixedUpdate(dt, focus) {
       for (const d of districts) d.fixedUpdate(dt);
+      if (living) {
+        living.fixedUpdate(dt);
+        if (focus) living.offerTowables(towables, fixedTowables, focus);
+      }
     },
   };
 }

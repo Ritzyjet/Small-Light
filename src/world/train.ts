@@ -208,6 +208,18 @@ export class TrainCar implements GrappleBody {
     return this.train.carVelocity(this.index, out);
   }
 
+  /** Absolute center (a moving ring can ride it, T3). */
+  center(out: Vector3): Vector3 {
+    this.train.carTransform(this.index, out, this.tan, this.up);
+    return out;
+  }
+
+  /** Unit direction of travel. */
+  heading(out: Vector3): Vector3 {
+    this.train.carTransform(this.index, this.up, out);
+    return out;
+  }
+
   /** The car's long axis, local. */
   getSegment(outA: Vector3, outB: Vector3): void {
     this.train.carTransform(this.index, outA, this.tan);

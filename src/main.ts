@@ -46,6 +46,8 @@ import { applyProfile } from './trials/profile';
 import { RingDebug } from './debug/trialsDebug';
 import { HueAuditEffect, auditShare } from './render/hueAudit';
 import type { Bench } from './debug/bench';
+import { LivingVisuals } from './living/visuals';
+import { Whoosh } from './audio/whoosh';
 
 const ACTIONS: Action[] = ['jump', 'grapple', 'stride', 'recover', 'interact'];
 
@@ -116,6 +118,8 @@ async function main(): Promise<void> {
     : null;
   const haze = world.superstructure ? new HazeLayers(scene, rng.fork('haze'), origin) : null;
   const particles = world.superstructure ? new DriftParticles(scene, rng.fork('particles'), origin, quality) : null;
+  // T3: the living city's traffic, trains, elevators and people.
+  const livingVisuals = world.living ? new LivingVisuals(scene, world.living, origin) : null;
   const nodeVisuals = new NodeVisuals(scene, wake, origin, (districts.find((d) => d.nodes?.length) ?? districts[0]!).palette);
 
   // The child's trail (GDD 10) and small doors (GDD 6). Doors that were opened stay open.
@@ -180,7 +184,7 @@ async function main(): Promise<void> {
         origin,
         player,
         avatar,
-        movers: world.movers,
+        carriers: world.carriers,
         onRestart: () => {
           rig.yaw = trials!.spawnYaw;
           rig.pitch = -0.2;
@@ -367,6 +371,7 @@ async function main(): Promise<void> {
   const aimNormal = new Vector3();
   let wind: Wind | null = null;
   let rope: RopeSounds | null = null;
+  let whoosh: Whoosh | null = null;
   let wakeSounds: WakeSounds | null = null;
   let hums: NodeHums | null = null;
   wake.events = {
@@ -455,7 +460,7 @@ async function main(): Promise<void> {
     fixedUpdate(dt) {
       if (paused) return;
       simTime += dt;
-      world.fixedUpdate(dt);
+      world.fixedUpdate(dt, player.position);
       origin.rebaseDistance = tuning.origin.rebaseDistance;
       // Collision is built ahead around the wanderer, even under the free camera, which never collides (M1.5).
       world.superstructure?.update(player.position);
@@ -471,6 +476,12 @@ async function main(): Promise<void> {
       player.fixedUpdate(dt, input, view);
       // Rings are tested before the origin moves, so both ends of the step share one frame.
       trials?.afterStep(dt);
+      // A vehicle passing within 10 m: a whoosh and a flare of the speed streaks (T3).
+      const miss = world.living?.nearMiss(player.position, player.velocity) ?? 0;
+      if (miss > 0) {
+        whoosh?.play(miss);
+        streaks.kick(tuning.trials.living.nearMissStreak.speed, tuning.trials.living.nearMissStreak.time);
+      }
       origin.update(player.position);
       // Small doors grind open as the wanderer nears (D69); saved once passable.
       if (doors.fixedUpdate(dt, cameraAbs.copy(player.position).add(origin.offset))) writeNow();
@@ -503,6 +514,7 @@ async function main(): Promise<void> {
       if (wakeDebug.testVolumes) fillTestVolumes(rig.camera.position, Infinity);
       nodeVisuals.update(dt, time, interaction);
       superVisuals?.update(rig.camera.position);
+      livingVisuals?.update(rig.camera.position, alpha / tuning.sim.hz, time);
       haze?.update(rig.camera.position);
       particles?.update(rig.camera.position, time, freeCamera ? 0 : player.draftLift, dt);
       const sh = tuning.wake.shaft;
@@ -559,6 +571,7 @@ async function main(): Promise<void> {
             ? [`trial  ${trials.run.phase}  bar ${trials.run.bar.toFixed(1)} s  drain ×${trials.run.drain.toFixed(3)}  chain ${trials.run.chain}  score ${trials.run.score}  rings ${trials.run.ringsTaken}`]
             : []),
           `catch  ${player.catchCount}  safe ${player.lastSafe.toArray().map((v) => v.toFixed(0)).join(', ')}${player.drafting ? `  deep draft ${player.draftLift.toFixed(0)} m/s` : ''}`,
+          ...(livingVisuals ? [`living ${livingVisuals.summary()}  near misses ${world.living!.nearMisses}`] : []),
           ...(world.superstructure && superVisuals
             ? [`cells  ${superVisuals.cellCount} drawn  ${superVisuals.instanceCount} instances  ${world.superstructure.collisionCells} colliding  ${world.superstructure.content.size} cached`]
             : []),
@@ -581,6 +594,7 @@ async function main(): Promise<void> {
     bench = new Bench({
       quality,
       renderer,
+      counts: () => ({ vehicles: livingVisuals?.counts.vehicles ?? 0, people: livingVisuals?.counts.people ?? 0, signs: superVisuals?.signsDrawn ?? 0 }),
       place: (abs, yaw, pitch) => {
         rig.yaw = yaw;
         rig.pitch = pitch;
@@ -600,6 +614,7 @@ async function main(): Promise<void> {
   // The title click is the user gesture that lets audio start.
   wind = new Wind(settings.masterVolume);
   rope = new RopeSounds(wind.context, wind.output);
+  whoosh = new Whoosh(wind.context, wind.output);
   wakeSounds = new WakeSounds(wind.context, wind.output);
   hums = new NodeHums(wind.context, wind.output, wake.nodes);
   if (debug) Object.assign((window as unknown as { __sl: object }).__sl, { wind, pauseMenu, setPaused });

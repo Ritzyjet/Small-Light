@@ -56,7 +56,7 @@ function makeCity(seed = 'small-light') {
     0,
   );
   origin.onRebase((s) => player.onRebase(s));
-  const trials = new TrialsMode(def.trials!, { scene, origin, player, avatar: { setGlow: () => undefined }, movers: world.movers, onRestart: () => undefined });
+  const trials = new TrialsMode(def.trials!, { scene, origin, player, avatar: { setGlow: () => undefined }, carriers: world.carriers, onRestart: () => undefined });
   return { world, origin, player, trials, local: (v: Vector3) => origin.toLocal(v, new Vector3()) };
 }
 

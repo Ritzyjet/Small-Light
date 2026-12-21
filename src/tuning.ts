@@ -862,6 +862,8 @@ export const tuning = {
 
   // ───────────────────────── Audio (§11) ─────────────────────────
   audio: {
+    /** T3: a vehicle passing close (near miss). */
+    whoosh: { gain: 0.5, q: 1.4, freqHigh: 2400, freqLow: 300, attack: 0.06, time: 0.7, fullSpeed: 80 },
     roomToneDb: -40,
     /** No more than one swell per this many seconds, never overlapping. */
     minSwellInterval: 180,
@@ -1216,6 +1218,8 @@ export const tuning = {
      * `swing` rad left and right every `swingPeriod` s. `y` is each tier's flight height (m).
      */
     bench: {
+      /** An interval longer than this (ms) means the page was suspended: not counted (D146). */
+      gap: 1000,
       settle: 2,
       seconds: 20,
       speed: 45,
@@ -1353,6 +1357,63 @@ export const tuning = {
         underhiveShare: 0.16,
         tightSpacing: 120,
       },
+    },
+    /**
+     * The living city (T3, trials doc: The living city). Everything moves with time alone, so it is
+     * the same whether or not the player is near; layout is data in src/data/city/ (D147-).
+     */
+    living: {
+      /** Loops along streets: points per rounded corner, and spacing of the straights' points (m). */
+      paths: { cornerPoints: 6, step: 120 },
+      /** Things near the wanderer (within this, m) are offered to the grapple; the rest are not tested. */
+      nearRange: 320,
+      /** ...a list rebuilt every this many physics steps. */
+      refreshSteps: 6,
+      traffic: {
+        /** Vehicle types: size (width, height, length, m) and the lights' spread (share of width). */
+        types: {
+          pod: { size: [3.2, 2.2, 6.5] as [number, number, number], lights: 0.7 },
+          bus: { size: [4.2, 4, 17] as [number, number, number], lights: 0.8 },
+          cargo: { size: [6, 5.5, 38] as [number, number, number], lights: 0.8 },
+          drone: { size: [2.4, 0.9, 2.4] as [number, number, number], lights: 0.9 },
+        },
+        /** Gap between one vehicle's tail and the next one's nose (m). */
+        gap: [26, 120] as Range,
+        /** Both directions of a route run this far either side of the streets' centerlines (m). */
+        laneOffset: 9,
+        cornerRadius: 22,
+        /** A lane's centerline keeps this far from structure (m); its dressing keep-out is this wide. */
+        clearGap: 10,
+        clearRadius: 7,
+        /** If a route's height is blocked, it is tried this much higher, up to `tries` times (m). */
+        bump: 12,
+        tries: 8,
+        /** Beyond `streakFrom` m vehicles are drawn as light streaks, to `drawRange`; at most `maxDrawn` in all. */
+        streakFrom: 600,
+        drawRange: 2400,
+        maxDrawn: 1500,
+        /** A streak is as long as this many seconds of travel, and this thick (m). */
+        streakSeconds: 0.3,
+        streakWidth: 1.2,
+        /** Near miss (trials doc): within this of a vehicle's body (m), faster than `minSpeed` relative; re-armed beyond `rearm`. */
+        nearMiss: 10,
+        rearm: 20,
+        minSpeed: 8,
+        /** Lights (HDR multipliers): headlights, tail lights, window strips. */
+        headColor: 0xdfeaff,
+        tailColor: 0xd0203a,
+        lightGlow: 3.2,
+        windowColor: 0xffb02e,
+        windowGlow: 1.6,
+        bodyColor: 0x1a1430,
+        /** Streak colors: oncoming (headlights) and going away (tail lights). */
+        streakGlow: 2.2,
+        /** A slow vertical bob so traffic floats (m, s). */
+        bob: 0.35,
+        bobPeriod: 5,
+      },
+      /** Near-miss feedback: the speed streaks flare for this long (s) as if this much faster (m/s). */
+      nearMissStreak: { time: 0.45, speed: 40 },
     },
   },
 

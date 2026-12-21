@@ -6,7 +6,7 @@ import { defaultBindings } from '../core/input';
 import type { Avatar } from '../player/avatar';
 import type { Player } from '../player/player';
 import { tuning } from '../tuning';
-import type { Mover } from '../world/movers';
+import type { Carrier } from '../world/carrier';
 import { TrialsHud } from './hud';
 import type { TrialsLayout } from './layout';
 import { cityMood } from '../city/cityMood';
@@ -28,7 +28,8 @@ export interface TrialsHost {
   origin: FloatingOrigin;
   player: Player;
   avatar: Pick<Avatar, 'setGlow'>;
-  movers: readonly Mover[];
+  /** Everything a moving ring can ride (T3: movers, train cars, vehicles, cabs). */
+  carriers: readonly Carrier[];
   /** After a restart has put the wanderer back on the ledge (camera, streaming, origin). */
   onRestart: () => void;
 }
@@ -62,7 +63,7 @@ export class TrialsMode {
     readonly layout: TrialsLayout,
     private readonly host: TrialsHost,
   ) {
-    this.rings = new TrialRings(layout, host.movers);
+    this.rings = new TrialRings(layout, host.carriers);
     this.visuals = new RingVisuals(host.scene, this.rings.rings, host.origin);
     this.hud =
       typeof document === 'undefined'

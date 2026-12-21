@@ -3,7 +3,7 @@ import { darkHull } from './districts/darkHull';
 import { dormantHall } from './districts/dormantHall';
 import { foundry } from './districts/foundry';
 import { movementRange } from './districts/movementRange';
-import { lanternCity, cityLayout } from './districts/lanternCity';
+import { lanternCity, cityLayout, livingLayout } from './districts/lanternCity';
 import { superstructure } from './districts/superstructure';
 import { t1Layout } from './trials/t1';
 import { ringClearances } from '../trials/layout';
@@ -42,6 +42,7 @@ export const worlds: Record<string, WorldDef> = {
     catchAltitude: -Infinity,
     deepDraft: lanternCity.superstructure!.deepDraft,
     trials: cityLayout,
+    living: livingLayout,
   },
   /** T1's test course in the M1.5 superstructure (`?world=trials-t1`), kept for the T1 tests. */
   'trials-t1': {

@@ -533,6 +533,13 @@ export class SuperstructureVisuals {
   }
 
   /** Signs drawn now, by cell part (debug and tests). */
+  /** Sign quads drawn now (the 600 budget, D134). */
+  get signsDrawn(): number {
+    let n = 0;
+    for (const v of this.signShown.values()) n += v;
+    return n;
+  }
+
   get signAllocation(): ReadonlyMap<string, number> {
     return this.signShown;
   }

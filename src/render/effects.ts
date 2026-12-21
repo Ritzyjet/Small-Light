@@ -126,8 +126,18 @@ export class SpeedStreaks {
     scene.add(this.lines);
   }
 
-  update(dt: number, camera: Camera, speed: number, enabled: boolean): void {
+  /** A near miss (T3): the streaks flare for `time` s as if `extra` m/s faster. */
+  private flare = 0;
+  private flareSpeed = 0;
+  kick(extra: number, time: number): void {
+    this.flare = time;
+    this.flareSpeed = Math.max(extra, this.flare > 0 ? this.flareSpeed : 0);
+  }
+
+  update(dt: number, camera: Camera, rawSpeed: number, enabled: boolean): void {
     const s = tuning.streaks;
+    this.flare = Math.max(0, this.flare - dt);
+    const speed = rawSpeed + (this.flare > 0 ? this.flareSpeed * Math.min(1, this.flare * 4) : 0);
     const t = enabled ? Math.min(1, Math.max(0, (speed - s.fromSpeed) / (s.fullSpeed - s.fromSpeed))) : 0;
     this.lines.visible = t > 0;
     if (t <= 0) return;
