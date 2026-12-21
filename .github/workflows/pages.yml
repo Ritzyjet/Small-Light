@@ -1,8 +1,14 @@
 name: Deploy to GitHub Pages
 
+# The site: the story game (master) at the root, and Glide Trials (glide-trials) under /trials/.
+# Rebuilt on every push to master, and whenever the Trials build on glide-trials passes.
 on:
   push:
     branches: [master]
+  workflow_run:
+    workflows: [Trials build]
+    branches: [glide-trials]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -16,9 +22,12 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: master
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -26,6 +35,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # Glide Trials, built from its own branch into /trials/ (its tests run in the Trials build).
+      - uses: actions/checkout@v4
+        with:
+          ref: glide-trials
+          path: trials-src
+      - run: npm ci && npm run build
+        working-directory: trials-src
+      - run: cp -R trials-src/dist dist/trials
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
