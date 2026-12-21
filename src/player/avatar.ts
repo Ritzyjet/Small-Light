@@ -130,7 +130,7 @@ export class Avatar {
 
   private glowBase: Array<[MeshStandardMaterial, number]> | null = null;
 
-  /** Scales the wanderer's self-glow (1 = as built). Glide Trials fade it as the signal is lost (D128). */
+  /** Scales the wanderer's self-glow (1 = as built). Glide Trials fade it as the signal is lost (D127). */
   setGlow(level: number): void {
     if (!this.glowBase) {
       this.glowBase = [];

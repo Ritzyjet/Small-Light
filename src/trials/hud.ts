@@ -2,6 +2,8 @@ import { tuning } from '../tuning';
 import type { RingType } from './layout';
 import { RING_TYPES } from './layout';
 import type { RingGain, TrialRun } from './run';
+import { TIERS } from '../data/city/tiers';
+import type { TierId } from '../data/city/tiers';
 
 /**
  * The Glide Trials HUD (trials doc, HUD and results; D117, D127): HTML over the canvas, so it costs
@@ -39,6 +41,23 @@ const CSS = `
 `;
 
 const TYPE_LABEL: Record<RingType, string> = { standard: 'Standard', tight: 'Tight', moving: 'Moving', rare: 'Rare', discovery: 'Discovery' };
+const TIER_LABEL: Record<TierId, string> = { crown: 'Crown', skyline: 'Skyline', boulevards: 'Boulevards', underhive: 'Underhive', deep: 'Deep' };
+
+/**
+ * The results table's rows (trials doc, Results screen): rings by type, longest chain, time
+ * survived, distance flown and, in Lantern City, the tiers visited top to bottom (D140).
+ */
+export function resultRows(run: TrialRun, city: boolean): Array<[string, string]> {
+  const tiers = TIERS.filter((t) => run.tiersVisited.has(t.id));
+  return [
+    ['Rings', `${run.ringsTaken}`],
+    ...RING_TYPES.filter((t) => run.byType[t] > 0).map((t): [string, string] => [`  ${TYPE_LABEL[t]}`, `${run.byType[t]}`]),
+    ['Longest chain', `${run.longestChain}`],
+    ['Time survived', clock(run.clock)],
+    ['Distance flown', `${(run.distance / 1000).toFixed(2)} km`],
+    ...(city ? [['Tiers visited', `${tiers.length} / ${TIERS.length}`] as [string, string], ...tiers.map((t): [string, string] => [`  ${TIER_LABEL[t.id]}`, ''])] : []),
+  ];
+}
 
 export class TrialsHud {
   private readonly root: HTMLDivElement;
@@ -62,12 +81,16 @@ export class TrialsHud {
   private time = 0;
   /** H: everything but the bar hidden during a run (D117). */
   hidden = false;
+  /** Debug panel only (D124): the whole HUD, bar included, hidden (screenshots, the bench). */
+  debugHidden = false;
   private readonly labels: Array<{ el: HTMLDivElement; age: number }> = [];
   private readonly circumference = 2 * Math.PI * 14;
 
   constructor(
     private readonly totalRings: number,
-    onRunAgain: () => void,
+    onRunAgain: (pressedAt: number) => void,
+    /** Lantern City: the results list the tiers visited. */
+    private readonly city = false,
   ) {
     const style = document.createElement('style');
     style.textContent = CSS;
@@ -105,11 +128,16 @@ export class TrialsHud {
     this.resultsBody = div('', panel);
     const again = document.createElement('button');
     again.textContent = 'Run again (R)';
-    again.addEventListener('click', () => onRunAgain());
+    again.addEventListener('click', (e) => onRunAgain(e.timeStamp));
     panel.appendChild(again);
     document.body.appendChild(this.results);
 
     this.shown = tuning.trials.run.startTime;
+  }
+
+  /** Debug: show the bar at its true value now (after the debug panel set it). */
+  snap(): void {
+    this.fillTime = Infinity;
   }
 
   /** A ring paid out: the new segment fills in with a lime flash, and a "+N s" label floats up. */
@@ -147,6 +175,7 @@ export class TrialsHud {
     const r = tuning.trials.run;
     this.time += dt;
     this.root.classList.toggle('hidden', this.hidden);
+    this.root.style.display = this.debugHidden ? 'none' : '';
 
     // The bar.
     if (this.fillTime < h.gainFill) {
@@ -195,13 +224,7 @@ export class TrialsHud {
   }
 
   private showResults(run: TrialRun): void {
-    const rows: Array<[string, string]> = [
-      ['Rings', `${run.ringsTaken}`],
-      ...RING_TYPES.filter((t) => run.byType[t] > 0).map((t): [string, string] => [`  ${TYPE_LABEL[t]}`, `${run.byType[t]}`]),
-      ['Longest chain', `${run.longestChain}`],
-      ['Time survived', clock(run.clock)],
-      ['Distance flown', `${(run.distance / 1000).toFixed(2)} km`],
-    ];
+    const rows = resultRows(run, this.city);
     this.resultsBody.innerHTML = '';
     const big = div('big', this.resultsBody);
     big.textContent = run.score.toLocaleString('en-US');

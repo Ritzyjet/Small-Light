@@ -43,6 +43,9 @@ import { HazeLayers } from './render/haze';
 import { DriftParticles } from './render/particles';
 import { TrialsMode } from './trials/trials';
 import { applyProfile } from './trials/profile';
+import { RingDebug } from './debug/trialsDebug';
+import { HueAuditEffect, auditShare } from './render/hueAudit';
+import type { Bench } from './debug/bench';
 
 const ACTIONS: Action[] = ['jump', 'grapple', 'stride', 'recover', 'interact'];
 
@@ -58,6 +61,12 @@ async function main(): Promise<void> {
 
   const container = document.getElementById('app');
   if (!container) throw new Error('#app missing');
+  // ?glyphs: the sign script's glyph sheet, a debug page of its own (D145).
+  if (params.has('glyphs')) {
+    const { showGlyphSheet } = await import('./debug/glyphSheet');
+    showGlyphSheet(container);
+    return;
+  }
 
   let renderer: WebGLRenderer;
   try {
@@ -75,6 +84,8 @@ async function main(): Promise<void> {
   // Glide Trials (glide-trials branch): its tuning profile goes over the story values for this mode only (D107).
   const trialsLayout = worldDef.trials ?? null;
   if (trialsLayout) applyProfile(tuning as unknown as Record<string, unknown>, tuning.trials.overrides);
+  // ?bench: a scripted camera through Lantern City's tiers, measured (D142).
+  const benchMode = params.has('bench') && trialsLayout?.city !== undefined;
   const rng = new Rng(seed);
   const scene = new Scene();
   const fog = applyFog(scene);
@@ -247,11 +258,51 @@ async function main(): Promise<void> {
     createTuningPanel();
   }
 
+  // Glide Trials debug views (D141, D144): ring IDs and cones, and the hue audit.
+  let ringDebug: RingDebug | null = null;
+  let hueAudit: HueAuditEffect | null = null;
+  let auditShareNow: number | null = null;
+  const auditBuffer = { data: null as Uint8Array | null };
+  let auditFrame = 0;
+  const setHueAudit = (on: boolean) => {
+    if (!trials || on === (hueAudit !== null)) return;
+    hueAudit = on ? new HueAuditEffect() : null;
+    post.audit = hueAudit;
+    post.rebuild();
+    trials.visuals.hidden = on;
+    auditShareNow = null;
+  };
+  let bench: Bench | null = null;
+
   let stats: StatsOverlay | null = null;
   if (debug) {
     const [{ StatsOverlay }, { createDebugPanel }] = await Promise.all([import('./debug/stats'), import('./debug/panel')]);
     stats = new StatsOverlay();
+    if (trials) ringDebug = new RingDebug(scene, trials.rings.rings, origin);
+    const landmarkIds = new Set(trialsLayout?.city?.landmarks.map((l) => l.id) ?? []);
+    const openWith = (set: Record<string, string>) => {
+      const url = new URL(location.href);
+      for (const [k, v] of Object.entries(set)) url.searchParams.set(k, v);
+      window.open(url.toString(), '_blank');
+    };
     createDebugPanel({
+      trials:
+        trials && ringDebug
+          ? {
+              tiers: world.teleports.filter((t) => t.label.startsWith('tier:')),
+              landmarks: world.teleports.filter((t) => landmarkIds.has(t.label)),
+              cap: tuning.trials.run.cap,
+              bar: () => trials.run.bar,
+              setBar: (v) => trials.debugSetBar(v),
+              giveChain: (n) => trials.debugGiveChain(n),
+              hud: { get: () => !(trials.hud?.debugHidden ?? false), set: (v) => trials.hud && (trials.hud.debugHidden = !v) },
+              rings: ringDebug,
+              hueAudit: { get: () => hueAudit !== null, set: setHueAudit, share: () => auditShareNow },
+              restartTimes: () => trials.restartTimes,
+              openGlyphs: () => openWith({ glyphs: '' }),
+              openBench: () => openWith({ bench: '', quality }),
+            }
+          : undefined,
       scene,
       fog,
       quality,
@@ -386,6 +437,10 @@ async function main(): Promise<void> {
   const loop = new Loop({
     beginFrame(dt) {
       renderer.info.reset();
+      if (bench) {
+        bench.beginFrame();
+        bench.place();
+      }
       input.update(dt);
       if (input.consumePressed('pause') && started) setPaused(!paused);
       if (paused) {
@@ -427,7 +482,10 @@ async function main(): Promise<void> {
     render(dt, alpha) {
       time += dt;
       interp.lerpVectors(player.previous, player.position, alpha);
-      if (freeCamera) {
+      if (bench) {
+        rig.applyRotation();
+        rig.camera.position.copy(fly.position);
+      } else if (freeCamera) {
         fly.render(alpha);
       } else {
         const idle = input.move.lengthSq() === 0 && input.look.lengthSq() === 0 && !ACTIONS.some((a) => input.isDown(a));
@@ -457,6 +515,7 @@ async function main(): Promise<void> {
         trials.render(dt, rig.camera.position, input);
         if (trials.wantsCursor && document.pointerLockElement) document.exitPointerLock();
       }
+      ringDebug?.update(rig.camera);
       gust.update(dt);
       fade.set(player.catchFade);
       // The mood follows the wanderer, not the camera: on the ledge outside the small door the camera
@@ -484,6 +543,9 @@ async function main(): Promise<void> {
       }
 
       post.render(dt);
+      trials?.frameDrawn();
+      if (hueAudit && ++auditFrame % tuning.trials.debug.auditEvery === 0) auditShareNow = auditShare(renderer.getContext() as WebGL2RenderingContext, auditBuffer);
+      bench?.endFrame();
       stats?.update(dt, renderer, {
         local: freeCamera ? fly.position : player.position,
         offset: origin.offset,
@@ -511,6 +573,29 @@ async function main(): Promise<void> {
     if (paused) setPaused(false);
     else input.requestPointerLock();
   });
+  if (benchMode) {
+    // The bench flies on its own: no title, no audio, no pointer lock, no HUD.
+    const { Bench } = await import('./debug/bench');
+    setFreeCamera(true);
+    if (trials?.hud) trials.hud.debugHidden = true;
+    bench = new Bench({
+      quality,
+      renderer,
+      place: (abs, yaw, pitch) => {
+        rig.yaw = yaw;
+        rig.pitch = pitch;
+        // The wanderer flies just ahead of and below the camera, as in play, so it is drawn and
+        // collision streams around it.
+        const ahead = rig.forward(new Vector3());
+        ahead.y = 0;
+        const [fwd, down] = tuning.trials.bench.wanderer;
+        player.teleport(ahead.normalize().multiplyScalar(fwd).add(abs).setY(abs.y - down), yaw);
+        fly.teleport(origin.toLocal(abs, new Vector3()));
+        origin.update(fly.position);
+      },
+    });
+    return;
+  }
   await showTitle(save !== null);
   // The title click is the user gesture that lets audio start.
   wind = new Wind(settings.masterVolume);

@@ -86,6 +86,8 @@ export class RingVisuals {
   /** When each ring was taken (render clock), for the burst. */
   private readonly takenAt = new Map<LiveRing, number>();
   private time = 0;
+  /** Debug (the hue audit, D144): every ring mesh hidden, so only the rest of the scene is audited. */
+  hidden = false;
   private readonly m = new Matrix4();
   private readonly q = new Quaternion();
   private readonly s = new Vector3();
@@ -268,5 +270,8 @@ export class RingVisuals {
       mesh.position.set(base.x - o.x, base.y - o.y, base.z - o.z);
       (mesh.material as ShaderMaterial).uniforms.uBaseY!.value = base.y - o.y;
     }
+    for (const mesh of [...this.shapes, this.halo, this.streak].map((x) => x.mesh)) mesh.visible = !this.hidden;
+    this.points.visible = !this.hidden;
+    for (const { mesh } of this.shafts) mesh.visible = !this.hidden;
   }
 }

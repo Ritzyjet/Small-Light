@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import type { Scene } from 'three';
 import type { FloatingOrigin } from '../core/floatingOrigin';
 import type { Input } from '../core/input';
+import { defaultBindings } from '../core/input';
 import type { Avatar } from '../player/avatar';
 import type { Player } from '../player/player';
 import { tuning } from '../tuning';
@@ -9,6 +10,7 @@ import type { Mover } from '../world/movers';
 import { TrialsHud } from './hud';
 import type { TrialsLayout } from './layout';
 import { cityMood } from '../city/cityMood';
+import { tierAt } from '../data/city/tiers';
 import type { LightingZone } from '../render/lighting';
 import type { LightingOverride } from '../world/district';
 import { RingVisuals } from './ringVisuals';
@@ -32,6 +34,7 @@ export interface TrialsHost {
 }
 
 const p0 = new Vector3();
+const now = () => performance.now();
 const p1 = new Vector3();
 
 export class TrialsMode {
@@ -45,6 +48,11 @@ export class TrialsMode {
   private shotsSeen: number;
   /** Set when a restart was asked for outside the fixed step (the results button). */
   private restartQueued = false;
+  /** Restart timing (D143): when Run again was pressed, and the run being timed until its first frame. */
+  private restartPressAt: number | null = null;
+  private restartTiming: number | null = null;
+  /** Wall-clock ms from Run again on the results screen to the first frame back on the ledge. */
+  readonly restartTimes: number[] = [];
   /** The last ring gain (debug and tests). */
   lastGain: RingGain | null = null;
   readonly spawn: Vector3;
@@ -59,9 +67,19 @@ export class TrialsMode {
     this.hud =
       typeof document === 'undefined'
         ? null
-        : new TrialsHud(this.rings.rings.length, () => {
-            this.restartQueued = true;
-          });
+        : new TrialsHud(
+            this.rings.rings.length,
+            (pressedAt) => {
+              this.restartPressAt ??= pressedAt;
+              this.restartQueued = true;
+            },
+            layout.city !== undefined,
+          );
+    // Restart timing (D143): the moment Run again's key goes down on the results screen.
+    if (typeof window !== 'undefined')
+      window.addEventListener('keydown', (e) => {
+        if (this.run.phase === 'results' && defaultBindings.recover.keys.includes(e.code)) this.restartPressAt ??= e.timeStamp;
+      });
     this.recoverSeen = host.player.recoverCount;
     this.shotsSeen = host.player.shotsFired;
     this.spawn = new Vector3(...layout.launch.spawn);
@@ -79,7 +97,11 @@ export class TrialsMode {
     this.restartHold = input.isDown('restart') ? this.restartHold + dt : 0;
     // R is Run again only on the results; a press latched before them is dropped (D116).
     const again = input.consumePressed('recover');
-    if (this.run.phase === 'results' && again) this.restartQueued = true;
+    if (this.run.phase === 'results' && again) {
+      this.restartQueued = true;
+      // A gamepad press has no key event: time it from here.
+      this.restartPressAt ??= now();
+    }
     if (this.restartHold >= r.restartHold || this.restartQueued) {
       this.restartHold = 0;
       this.restartQueued = false;
@@ -87,7 +109,6 @@ export class TrialsMode {
     }
   }
 
-  /** After the player has stepped (before the floating origin moves): clock, rings, boost. */
   /** Lantern City's edge: past `radius` the wind pushes inward, at full strength `fringe` m further. */
   private crosswind(dt: number): void {
     const c = tuning.trials.city;
@@ -108,6 +129,7 @@ export class TrialsMode {
   private readonly moodOverride: LightingOverride = {};
   private readonly mood: LightingZone = { wake: 0 };
 
+  /** After the player has stepped (before the floating origin moves): clock, rings, boost. */
   afterStep(dt: number): void {
     const player = this.host.player;
     const run = this.run;
@@ -129,6 +151,8 @@ export class TrialsMode {
     if (this.layout.city) this.crosswind(dt);
 
     run.update(dt);
+    // Tiers visited (results, D140): every tier the wanderer is in while the run is live.
+    if (this.layout.city && (run.phase === 'running' || run.phase === 'ending')) run.tiersVisited.add(tierAt(p1.y).id);
     this.rings.step();
     const step = p0.distanceTo(p1);
     if (run.phase === 'running' && step <= tuning.trials.detection.maxStep) run.distance += step;
@@ -149,14 +173,28 @@ export class TrialsMode {
     if (input.consumePressed('hud') && this.hud) this.hud.hidden = !this.hud.hidden;
     this.visuals.update(dt, cameraLocal);
     this.hud?.update(dt, this.run);
-    // The glider's lights fade as the signal goes (D128).
+    // The glider's lights fade as the signal goes (D127).
     const r = tuning.trials.run;
     const k = this.run.phase === 'ending' ? Math.min(1, this.run.endTimer / r.endTime) : this.run.phase === 'results' ? 1 : 0;
     this.host.avatar.setGlow(1 - (1 - r.endGlow) * k);
   }
 
+  /**
+   * After a frame has been drawn (main loop): the first frame after a restart from the results
+   * closes the restart timing. From here the wanderer is on the ledge and takes input.
+   */
+  frameDrawn(): void {
+    if (this.restartTiming === null) return;
+    const ms = now() - this.restartTiming;
+    this.restartTiming = null;
+    this.restartTimes.push(ms);
+    console.info(`[trials] restart from results: ${ms.toFixed(1)} ms`);
+  }
+
   /** A fresh run: back on the ledge, every ring back, the clock stopped. */
   restart(input?: Pick<Input, 'consumePressed'>): void {
+    this.restartTiming = this.restartPressAt;
+    this.restartPressAt = null;
     this.run = new TrialRun();
     this.rings.reset();
     this.visuals.reset();
@@ -170,6 +208,23 @@ export class TrialsMode {
     input?.consumePressed('recover');
     input?.consumePressed('restart');
     this.host.onRestart();
+  }
+
+  /** Debug panel (D124): sets the time bar (starting the clock if it is waiting). */
+  debugSetBar(seconds: number): void {
+    if (this.run.phase === 'ready') this.run.start();
+    if (this.run.phase !== 'running') return;
+    this.run.bar = Math.max(0.01, Math.min(seconds, tuning.trials.run.cap));
+    this.hud?.snap();
+  }
+
+  /** Debug panel (D124): a chain of `n` rings, its window full (starting the clock if it is waiting). */
+  debugGiveChain(n: number): void {
+    if (this.run.phase === 'ready') this.run.start();
+    if (this.run.phase !== 'running') return;
+    this.run.chain = Math.max(0, Math.round(n));
+    this.run.sinceRing = 0;
+    this.run.longestChain = Math.max(this.run.longestChain, this.run.chain);
   }
 
   /** Off the ledge: airborne outside its footprint, or below its top. */

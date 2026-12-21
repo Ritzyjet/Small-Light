@@ -12,12 +12,16 @@ import { tuning } from '../src/tuning';
 import { lineOf, ringRadius } from '../src/trials/layout';
 import { applyProfile } from '../src/trials/profile';
 import { TrialsMode } from '../src/trials/trials';
+import { resultRows } from '../src/trials/hud';
 import { emptyRayHit } from '../src/world/collision';
 import { cellKey, generateCell, makeGenContext } from '../src/world/superstructure/cellGen';
 import type { Prim } from '../src/world/superstructure/cellGen';
 import { flightDensity } from '../src/world/superstructure/density';
 import { superstructureKeepOuts } from '../src/world/superstructure/keepOuts';
 import { buildWorld } from '../src/world/world';
+import { allocateSigns } from '../src/world/superstructure/signBudget';
+import { LETTER_MASKS, cityGlyphs, letterDistance } from '../src/city/glyphs';
+import { SuperstructureVisuals } from '../src/world/superstructure/visuals';
 import { ScriptedInput } from './helpers';
 
 /**
@@ -54,6 +58,20 @@ function makeCity(seed = 'small-light') {
   origin.onRebase((s) => player.onRebase(s));
   const trials = new TrialsMode(def.trials!, { scene, origin, player, avatar: { setGlow: () => undefined }, movers: world.movers, onRestart: () => undefined });
   return { world, origin, player, trials, local: (v: Vector3) => origin.toLocal(v, new Vector3()) };
+}
+
+/** A street crossing near the center with open air from 3,000 m down past the deep draft (most are). */
+function openCrossing(h: ReturnType<typeof makeCity>): Vector3 | null {
+  const plan = cityPlan();
+  const hit = emptyRayHit();
+  const st = h.world.superstructure!;
+  for (const xs of plan.xStreets.filter((s) => Math.abs(s.center) < 1500))
+    for (const zs of plan.zStreets.filter((s) => Math.abs(s.center) < 1500)) {
+      const v = new Vector3(xs.center, 3000, zs.center);
+      for (let y = 3000; y > T.city.deepDraft - 400; y -= C) st.buildAround(new Vector3(v.x, y, v.z), 10);
+      if (!h.world.statics.raycast(h.local(v), new Vector3(0, -1, 0), 3000 - T.city.deepDraft + 400, hit)) return v;
+    }
+  return null;
 }
 
 describe('Lantern City: the plan (trials doc, The city)', () => {
@@ -133,18 +151,8 @@ describe('no floor, no ceiling (T2 acceptance)', () => {
 
   it('a glider dropped down a street crossing falls through every tier to the deep draft without landing', { timeout: 120000 }, () => {
     const h = makeCity();
-    const plan = cityPlan();
-    // A crossing with open air all the way down (most are).
-    const hit = emptyRayHit();
     const st = h.world.superstructure!;
-    let start: Vector3 | null = null;
-    for (const xs of plan.xStreets.filter((s) => Math.abs(s.center) < 1500))
-      for (const zs of plan.zStreets.filter((s) => Math.abs(s.center) < 1500)) {
-        if (start) break;
-        const v = new Vector3(xs.center, 3000, zs.center);
-        for (let y = 3000; y > T.city.deepDraft - 400; y -= C) st.buildAround(new Vector3(v.x, y, v.z), 10);
-        if (!h.world.statics.raycast(h.local(v), new Vector3(0, -1, 0), 3000 - T.city.deepDraft + 400, hit)) start = v;
-      }
+    const start = openCrossing(h);
     expect(start).not.toBeNull();
     h.player.teleport(h.local(start!));
     const input = new ScriptedInput();
@@ -339,5 +347,126 @@ describe('the edge of the city (trials doc, Scale; D136)', () => {
     for (let q = 0; q < tuning.sim.hz * 2; q++) h.trials.afterStep(1 / tuning.sim.hz);
     expect(h.player.position.x + h.origin.offset.x).toBeLessThan(x0 - 10);
     expect(ringRadius(cityLayout.rings[0]!)).toBe(T.rings.standard.radius);
+  });
+});
+
+describe('results: tiers visited (trials doc, Results screen; D140)', () => {
+  it('lists every tier the wanderer entered during the run, top to bottom, and only once the clock runs', { timeout: 120000 }, () => {
+    const h = makeCity();
+    const st = h.world.superstructure!;
+    const start = openCrossing(h)!;
+    h.player.teleport(h.local(start));
+    const input = new ScriptedInput();
+    const dt = 1 / tuning.sim.hz;
+    // Before the clock starts nothing counts.
+    h.trials.afterStep(dt);
+    expect(h.trials.run.tiersVisited.size).toBe(0);
+    h.trials.run.start();
+    // A long bar, so the fall is all one run (the drain is not under test here).
+    h.trials.run.bar = 1e6;
+    for (let t = 0; t < 120; t += dt) {
+      st.update(h.player.position);
+      h.player.fixedUpdate(dt, input, { yaw: 0, forward: new Vector3(0, 0, -1) });
+      h.trials.afterStep(dt);
+      h.origin.update(h.player.position);
+      if (h.player.position.y + h.origin.offset.y < tuning.trials.city.deepDraft) break;
+      // Stop halfway through the Underhive: four tiers.
+      if (h.player.position.y + h.origin.offset.y < (TIERS[3]!.bottom + TIERS[3]!.top) / 2) break;
+    }
+    expect([...h.trials.run.tiersVisited]).toEqual(['crown', 'skyline', 'boulevards', 'underhive']);
+    const rows = resultRows(h.trials.run, true);
+    const at = rows.findIndex((r) => r[0] === 'Tiers visited');
+    expect(rows[at]).toEqual(['Tiers visited', '4 / 5']);
+    expect(rows.slice(at + 1).map((r) => r[0].trim())).toEqual(['Crown', 'Skyline', 'Boulevards', 'Underhive']);
+    // Once the results are up, nothing more is added.
+    h.trials.run.end();
+    h.trials.run.update(tuning.trials.run.endTime + 0.1);
+    expect(h.trials.run.phase).toBe('results');
+    h.player.teleport(new Vector3(start.x, -3000, start.z));
+    h.trials.afterStep(dt);
+    expect(h.trials.run.tiersVisited.has('deep')).toBe(false);
+    // A fresh run starts with none; the T1 course (no city) shows no tiers row.
+    h.trials.restart();
+    expect(h.trials.run.tiersVisited.size).toBe(0);
+    expect(resultRows(h.trials.run, false).some((r) => r[0] === 'Tiers visited')).toBe(false);
+  });
+});
+
+describe('the sign budget (trials doc: at most 600 sign quads; D134)', () => {
+  it('goes to the nearest cells first, and a new nearby cell takes signs from the farthest', () => {
+    // Full: a, b, c hold the budget. A new cell nearer than c arrives: c gives up what d needs.
+    const full = allocateSigns([{ id: 'a', d: 10, n: 300 }, { id: 'b', d: 200, n: 200 }, { id: 'c', d: 900, n: 100 }], 600);
+    expect([...full.values()]).toEqual([300, 200, 100]);
+    const next = allocateSigns([{ id: 'a', d: 10, n: 300 }, { id: 'b', d: 200, n: 200 }, { id: 'c', d: 900, n: 100 }, { id: 'd', d: 50, n: 80 }], 600);
+    expect(Object.fromEntries(next)).toEqual({ a: 300, d: 80, b: 200, c: 20 });
+    // Far cells lose theirs entirely before a nearer one loses any.
+    const tight = allocateSigns([{ id: 'far', d: 2000, n: 50 }, { id: 'near', d: 0, n: 590 }, { id: 'mid', d: 400, n: 50 }], 600);
+    expect(Object.fromEntries(tight)).toEqual({ near: 590, mid: 10, far: 0 });
+  });
+
+  it('in the city: with the budget full, a new nearby cell gets its signs and the farthest give theirs up', { timeout: 120000 }, () => {
+    const h = makeCity();
+    const visuals = new SuperstructureVisuals(new Scene(), h.world.superstructure!, h.origin, { palette: lanternCity.palette, applyWake: (m) => m, quality: 'medium' });
+    // A small budget, so it fills within a few hundred meters and a short move matters.
+    const cap = T.city.maxSigns;
+    T.city.maxSigns = 150;
+    try {
+      const total = () => [...visuals.signAllocation.values()].reduce((x, y) => x + y, 0);
+      const dist = (cam: Vector3) => (id: string) => {
+        const [i, j, k] = id.split(':')[0]!.split(',').map(Number) as [number, number, number];
+        return Math.hypot(Math.max(i * C - cam.x, 0, cam.x - (i + 1) * C), Math.max(j * C - cam.y, 0, cam.y - (j + 1) * C), Math.max(k * C - cam.z, 0, cam.z - (k + 1) * C));
+      };
+      // The Boulevards over the central avenue, where signs are thickest. The budget fills up.
+      const a = new Vector3(0, 100, 400);
+      h.player.teleport(a);
+      visuals.prime(h.local(a));
+      expect(total()).toBe(150);
+      const before = new Map(visuals.signAllocation);
+      // 1.2 km down the avenue: the cells that held the budget are still in draw range, behind.
+      const b = new Vector3(0, 100, -800);
+      h.player.teleport(b);
+      h.origin.update(h.player.position);
+      for (let f = 0; f < 600; f++) visuals.update(h.local(b));
+      expect(total()).toBe(150);
+      const d = dist(b);
+      const shown = [...visuals.signAllocation].filter(([, n]) => n > 0);
+      // The nearest cell parts with signs draw all of them, and drew none before the move.
+      const nearest = [...shown].sort((x, y) => d(x[0]) - d(y[0])).slice(0, 3);
+      expect(nearest.length).toBe(3);
+      for (const [id, n] of nearest) {
+        expect(before.get(id) ?? 0).toBe(0);
+        expect(n).toBe(visuals.signsHeld(id));
+      }
+      // Cells that drew their signs before the move, now farther, gave them up.
+      const released = [...before].filter(([id, n]) => n > 0 && (visuals.signAllocation.get(id) ?? 0) < n).map(([id]) => id);
+      expect(released.length).toBeGreaterThan(0);
+      // Nearest first everywhere: no cell part drawing all its signs is farther than one drawing fewer.
+      const full = shown.filter(([id, n]) => n === visuals.signsHeld(id)).map(([id]) => d(id));
+      const ids = [...h.world.superstructure!.content.keys()].flatMap((key) => ['m', 's'].map((p) => `${key}:${p}`));
+      const short = ids.filter((id) => visuals.signsHeld(id) > (visuals.signAllocation.get(id) ?? 0)).map(d);
+      expect(Math.max(...full)).toBeLessThanOrEqual(Math.min(...short));
+      for (const id of released) expect(d(id)).toBeGreaterThanOrEqual(Math.max(...full));
+    } finally {
+      T.city.maxSigns = cap;
+    }
+  });
+});
+
+describe('the sign script (D134, D145)', () => {
+  it('is a fixed set of glyphs, each at least 3 cells from every letter and numeral form and from each other', () => {
+    const g = cityGlyphs();
+    const G = T.city.glyphs;
+    expect(g.length).toBe(G.count);
+    expect(cityGlyphs()).toBe(g);
+    // The forms checked include plain, mirrored and shifted letters: an L moved up a row is still an L.
+    const L = parseInt('100100100100111'.split('').reverse().join(''), 2);
+    expect(LETTER_MASKS).toContain(L);
+    const pop = (m: number) => m.toString(2).split('1').length - 1;
+    for (const m of g) {
+      expect(letterDistance(m)).toBeGreaterThanOrEqual(G.minLetterDistance);
+      expect(pop(m)).toBeGreaterThanOrEqual(G.strokes[0]);
+      expect(pop(m)).toBeLessThanOrEqual(G.strokes[1]);
+    }
+    for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) expect(pop(g[i]! ^ g[j]!)).toBeGreaterThanOrEqual(G.minGlyphDistance);
   });
 });

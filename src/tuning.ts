@@ -1107,7 +1107,7 @@ export const tuning = {
       restartHold: 1,
       /** After the bar empties: controls stay live this long, then the results (s). */
       endTime: 3,
-      /** The wanderer's self-glow fades to this share over the end (D128). */
+      /** The wanderer's self-glow fades to this share over the end (D127). */
       endGlow: 0.15,
     },
     /** The Rings table: radius (m), time (s), boost (m/s), points. */
@@ -1194,6 +1194,46 @@ export const tuning = {
       tealColor: 0x2ee6c8,
       limeColor: 0xc8ff3c,
     },
+    /** Debug panel views (D124, D141, D144): ring IDs, approach cones, the hue audit. */
+    debug: {
+      labelRange: 900,
+      maxLabels: 40,
+      coneRange: 1200,
+      maxCones: 60,
+      coneCircles: 3,
+      coneSegments: 24,
+      coneGenerators: 8,
+      coneColor: 0xff8a1e,
+      /** The hue audit reads the frame back this often (frames). */
+      auditEvery: 30,
+      /** Chain given by the panel's button by default. */
+      chain: 5,
+    },
+    /**
+     * `?bench` (D142): a scripted free camera flown through each tier in turn. Per tier it waits
+     * `settle` s after arriving (streaming), then measures for `seconds` s, flying along the
+     * avenue at x, from z `from` toward -z at `speed` m/s, looking `pitch` rad down and swinging
+     * `swing` rad left and right every `swingPeriod` s. `y` is each tier's flight height (m).
+     */
+    bench: {
+      settle: 2,
+      seconds: 20,
+      speed: 45,
+      x: 0,
+      from: 450,
+      pitch: -0.12,
+      swing: 0.45,
+      swingPeriod: 8,
+      /** Where the wanderer is drawn: this far ahead of the camera and this far below it (m). */
+      wanderer: [8, 2] as Range,
+      tiers: [
+        { id: 'crown', y: 2300 },
+        { id: 'skyline', y: 1150 },
+        { id: 'boulevards', y: 100 },
+        { id: 'underhive', y: -1000 },
+        { id: 'deep', y: -2600 },
+      ],
+    },
     /** The reserved hue band (degrees) and what counts as a color in it (D122). */
     reserved: { hue: [70, 110] as Range, saturation: 0.25, value: 0.1 },
     /**
@@ -1256,6 +1296,11 @@ export const tuning = {
       signIntensity: 2.4,
       /** At most this many sign quads drawn (trials doc, The living city). */
       maxSigns: 600,
+      /**
+       * The invented sign script (D145): how many glyphs, from which seed, strokes per glyph (of 15
+       * cells), and how many cells from any letter or numeral (and from each other) each must be.
+       */
+      glyphs: { count: 40, seed: 'lantern-glyphs', strokes: [5, 10] as Range, minLetterDistance: 3, minGlyphDistance: 3 },
       /** Aircraft beacons on masts, and the landmarks' neon (color multipliers, for bloom). */
       beacon: 4,
       neon: 3,

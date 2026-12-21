@@ -21,6 +21,7 @@ import type { WakeLook } from '../../wake/wakeMaterial';
 import type { PaletteDef } from '../district';
 import { tagWakeGroup } from '../districtGeometry';
 import { signMaterial, spillMaterial } from '../../city/signMaterial';
+import { allocateSigns } from './signBudget';
 import { cellKey } from './cellGen';
 import type { CellContent, Prim } from './cellGen';
 import { boxDistance } from './streamer';
@@ -39,6 +40,14 @@ import type { CellStreamer } from './streamer';
  */
 
 type ApplyWake = <T extends MeshStandardMaterial | MeshBasicMaterial>(m: T, look: WakeLook) => T;
+
+/** An instance color straight from a prim's tint (signs and their spill). */
+function glowFrom(c: Float32Array, slot: number, p: Prim, k: number): void {
+  const t = p.tint ?? [1, 1, 1];
+  c[slot * 3] = t[0]! * k;
+  c[slot * 3 + 1] = t[1]! * k;
+  c[slot * 3 + 2] = t[2]! * k;
+}
 
 /** An instanced mesh holding blocks of instances, one block per cell part, compacted on removal. */
 class Pool {
@@ -359,6 +368,10 @@ export class SuperstructureVisuals {
   private head = 0;
   private quality: QualityPreset;
   private readonly lightColors: Color[];
+  /** Sign budget (D134): each shown cell part's signs, and how many of them are drawn now. */
+  private readonly signSources = new Map<string, { st: CellState; prims: Prim[] }>();
+  private readonly signShown = new Map<string, number>();
+  private signsDirty = false;
 
   constructor(
     scene: Scene,
@@ -440,6 +453,7 @@ export class SuperstructureVisuals {
     // Apply queued additions, nearest first, within the budget.
     this.drain(cam, r, t.visualBudget);
     this.updatePanels(cam, r);
+    if (this.signsDirty) this.allocateSigns(cam);
 
     const o = this.origin.offset;
     for (const p of Object.values(this.pools)) {
@@ -514,6 +528,65 @@ export class SuperstructureVisuals {
       this.streamer.content.delete(key);
     }
     this.queue.sort((a, b) => a.d - b.d);
+    // The camera moved a LOD step: the nearest cells may have changed.
+    this.signsDirty = true;
+  }
+
+  /** Signs drawn now, by cell part (debug and tests). */
+  get signAllocation(): ReadonlyMap<string, number> {
+    return this.signShown;
+  }
+
+  /** Signs each shown cell part holds (tests). */
+  signsHeld(id: string): number {
+    return this.signSources.get(id)?.prims.length ?? 0;
+  }
+
+  /**
+   * Hands out the sign budget nearest cell first (D134): a cell that gains or loses signs is
+   * rewritten; a cell at the budget's edge draws its signs nearest the camera.
+   */
+  private allocateSigns(cam: Vector3): void {
+    this.signsDirty = false;
+    const C = tuning.superstructure.cellSize;
+    const city = tuning.trials.city;
+    const want = allocateSigns(
+      [...this.signSources].map(([id, s]) => ({ id, d: boxDistance(cam, s.st.i * C, s.st.j * C, s.st.k * C, C), n: s.prims.length })),
+      city.maxSigns,
+    );
+    const P = this.pools;
+    const a = this.anchor;
+    // Release first, so the pools never hold more than the budget.
+    for (const [id, n] of want) {
+      if ((this.signShown.get(id) ?? 0) === n) continue;
+      P.sign.remove(id);
+      P.spill.remove(id);
+      if (n === 0) this.signShown.delete(id);
+    }
+    for (const [id, n] of want) {
+      if (n === 0 || P.sign.has(id)) continue;
+      const all = this.signSources.get(id)!.prims;
+      const signs = n >= all.length ? all : [...all].sort((p, q) => Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z) - Math.hypot(q.x - cam.x, q.y - cam.y, q.z - cam.z)).slice(0, n);
+      P.sign.add(id, signs.length, (m, c, e, slot, q) => {
+        const p = signs[q]!;
+        writeBox(m, slot, p, a.x, a.y, a.z);
+        glowFrom(c, slot, p, 1);
+        e![slot * 4] = p.win;
+        e![slot * 4 + 1] = p.seed;
+        e![slot * 4 + 2] = p.sx / Math.max(0.1, p.sy);
+        e![slot * 4 + 3] = 0;
+      });
+      P.spill.add(id, signs.length, (m, c, _e, slot, q) => {
+        const p = signs[q]!;
+        const nx = Math.sin(p.yaw);
+        const nz = Math.cos(p.yaw);
+        // Billboards and pictograms light the wall behind them; blades glow around themselves.
+        const back = p.win >= 1 ? -0.4 : 0;
+        writeBox(m, slot, { ...p, x: p.x + nx * back, z: p.z + nz * back, sx: p.sx * city.spillScale, sy: p.sy * city.spillScale }, a.x, a.y, a.z);
+        glowFrom(c, slot, p, city.spillGlow);
+      });
+      this.signShown.set(id, n);
+    }
   }
 
   private show(st: CellState, part: 'h' | 'm' | 's'): void {
@@ -541,28 +614,12 @@ export class SuperstructureVisuals {
     };
     const neon = of(['neon']);
     P.neon.add(id, neon.length, (m, c, _e, slot, q) => (writeBox(m, slot, neon[q]!, a.x, a.y, a.z), glow(c, slot, neon[q]!)));
-    // Signs, up to the budget (trials doc: at most 600 sign quads drawn), each with its spill.
-    const cap = tuning.trials.city.maxSigns;
-    const signs = of(['sign']).slice(0, Math.max(0, cap - P.sign.instances));
-    const city = tuning.trials.city;
-    P.sign.add(id, signs.length, (m, c, e, slot, q) => {
-      const p = signs[q]!;
-      writeBox(m, slot, p, a.x, a.y, a.z);
-      glow(c, slot, p);
-      e![slot * 4] = p.win;
-      e![slot * 4 + 1] = p.seed;
-      e![slot * 4 + 2] = p.sx / Math.max(0.1, p.sy);
-      e![slot * 4 + 3] = 0;
-    });
-    P.spill.add(id, signs.length, (m, c, _e, slot, q) => {
-      const p = signs[q]!;
-      const nx = Math.sin(p.yaw);
-      const nz = Math.cos(p.yaw);
-      // Billboards and pictograms light the wall behind them; blades glow around themselves.
-      const back = p.win >= 1 ? -0.4 : 0;
-      writeBox(m, slot, { ...p, x: p.x + nx * back, z: p.z + nz * back, sx: p.sx * city.spillScale, sy: p.sy * city.spillScale }, a.x, a.y, a.z);
-      glow(c, slot, p, city.spillGlow);
-    });
+    // Signs wait for the budget, which goes to the nearest cells first (allocateSigns, D134).
+    const signs = of(['sign']);
+    if (signs.length) {
+      this.signSources.set(id, { st, prims: signs });
+      this.signsDirty = true;
+    }
     if (part === 'h') {
       const boxes = of(['spar', 'girder', 'mass', 'cap']);
       P.huge.add(id, boxes.length, (m, c, e, slot, q) => {
@@ -615,6 +672,10 @@ export class SuperstructureVisuals {
     if (!st[part]) return;
     const id = `${st.key}:${part}`;
     for (const p of Object.values(this.pools)) p.remove(id);
+    if (this.signSources.delete(id)) {
+      this.signShown.delete(id);
+      this.signsDirty = true;
+    }
     if (part === 's' && st.panels) {
       for (let q = 0; q < st.panels.length; q++) this.setPanelLod(st, q, -1, null);
       st.panels = null;

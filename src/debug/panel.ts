@@ -31,6 +31,8 @@ export interface DebugPanelDeps {
   rebuildPost(): void;
   setQuality(preset: QualityPreset): void;
   saveSettings(): void;
+  /** Glide Trials (trials doc, Debug panel additions; D124, D141-D145). */
+  trials?: TrialsDebugDeps;
   /** M2: wake the district's nodes (D12). */
   wake: {
     nodes: string[];
@@ -43,8 +45,25 @@ export interface DebugPanelDeps {
   };
 }
 
+export interface TrialsDebugDeps {
+  tiers: TeleportDef[];
+  landmarks: TeleportDef[];
+  cap: number;
+  bar(): number;
+  setBar(seconds: number): void;
+  giveChain(n: number): void;
+  hud: { get(): boolean; set(shown: boolean): void };
+  rings: { showIds: boolean; showCones: boolean };
+  hueAudit: { get(): boolean; set(on: boolean): void; share(): number | null };
+  restartTimes(): readonly number[];
+  openGlyphs(): void;
+  openBench(): void;
+}
+
 export function createDebugPanel(deps: DebugPanelDeps): GUI {
   const gui = new GUI({ title: 'Small Light debug' });
+
+  if (deps.trials) addTrialsFolder(gui, deps, deps.trials);
 
   const wake = gui.addFolder('Wake (M2)');
   const wk = { node: deps.wake.nodes[0] ?? '', level: deps.wake.level() };
@@ -134,4 +153,42 @@ export function createDebugPanel(deps: DebugPanelDeps): GUI {
   light.close();
   seedFolder.close();
   return gui;
+}
+
+/** Glide Trials: teleports by tier and landmark, the bar, a chain, the HUD, ring views and measurement. */
+function addTrialsFolder(gui: GUI, deps: DebugPanelDeps, t: TrialsDebugDeps): void {
+  const f = gui.addFolder('Glide Trials');
+  const go = (list: TeleportDef[], label: string) => {
+    const x = list.find((d) => d.label === label);
+    if (x) deps.teleport(new Vector3(...x.position), MathUtils.degToRad(x.yawDeg), x.glide);
+  };
+  const tp = { tier: t.tiers[0]?.label ?? '', landmark: t.landmarks[0]?.label ?? '' };
+  f.add(tp, 'tier', t.tiers.map((x) => x.label)).name('tier').onChange((v: string) => go(t.tiers, v));
+  f.add({ go: () => go(t.tiers, tp.tier) }, 'go').name('teleport to tier');
+  f.add(tp, 'landmark', t.landmarks.map((x) => x.label)).name('landmark').onChange((v: string) => go(t.landmarks, v));
+  f.add({ go: () => go(t.landmarks, tp.landmark) }, 'go').name('teleport to landmark');
+
+  const run = { bar: t.bar(), chain: tuning.trials.debug.chain };
+  f.add(run, 'bar', 0, t.cap, 0.5).name('set time bar (s)').onChange((v: number) => t.setBar(v));
+  setInterval(() => (run.bar = t.bar()), 500);
+  f.add(run, 'chain', 1, 30, 1).name('chain to give');
+  f.add({ give: () => t.giveChain(run.chain) }, 'give').name('give chain');
+
+  const views = { hud: t.hud.get(), audit: t.hueAudit.get() };
+  f.add(views, 'hud').name('HUD').onChange((v: boolean) => t.hud.set(v));
+  f.add(t.rings, 'showIds').name('ring IDs');
+  f.add(t.rings, 'showCones').name('ring approach cones');
+  f.add(views, 'audit').name('hue audit (rings hidden)').onChange((v: boolean) => t.hueAudit.set(v));
+
+  const read = { audit: '-', restart: '-' };
+  f.add(read, 'audit').name('lime pixels').disable().listen();
+  f.add(read, 'restart').name('restart from results').disable().listen();
+  setInterval(() => {
+    const share = t.hueAudit.share();
+    read.audit = share === null ? '-' : `${(share * 100).toFixed(3)} %`;
+    const times = t.restartTimes();
+    read.restart = times.length ? `${times.at(-1)!.toFixed(0)} ms (max ${Math.max(...times).toFixed(0)}, ${times.length}×)` : '-';
+  }, 500);
+  f.add(t, 'openGlyphs').name('glyph sheet (new tab)');
+  f.add(t, 'openBench').name('bench (new tab)');
 }

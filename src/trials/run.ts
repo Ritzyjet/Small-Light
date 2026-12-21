@@ -41,6 +41,8 @@ export class TrialRun {
   distance = 0;
   readonly byType = Object.fromEntries(RING_TYPES.map((t) => [t, 0])) as Record<RingType, number>;
   readonly collected = new Set<string>();
+  /** Lantern City's tiers the wanderer has been in while the clock ran or the signal faded (D140). */
+  readonly tiersVisited = new Set<string>();
 
   /** Drain now (s per s): grows linearly with rings taken, capped (D111). */
   get drain(): number {

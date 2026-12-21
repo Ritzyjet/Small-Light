@@ -24,6 +24,8 @@ export class PostChain {
   private readonly vignette: VignetteEffect;
   private readonly toneMapping: ToneMappingEffect;
   private effectPass: EffectPass | null = null;
+  /** Debug (D144): the hue audit, last in the chain while set. */
+  audit: Effect | null = null;
 
   constructor(
     renderer: WebGLRenderer,
@@ -62,6 +64,7 @@ export class PostChain {
     if (tuning.bloom.enabled) effects.push(this.bloom);
     if (tuning.vignette.enabled) effects.push(this.vignette);
     effects.push(this.toneMapping);
+    if (this.audit) effects.push(this.audit);
 
     if (this.effectPass) {
       this.composer.removePass(this.effectPass);
