@@ -27,7 +27,7 @@ import { guideRays } from '../world/superstructure/keepOuts';
 import type { NodeDef } from '../world/district';
 
 /** M1.5 (D101): the beacon's shaft. Never thinner on screen than `minAngle`; faded up and down. */
-const SHAFT_VERTEX = /* glsl */ `
+export const SHAFT_VERTEX = /* glsl */ `
 uniform float uRadius;
 uniform float uMinAngle;
 uniform float uWidth;
@@ -45,7 +45,7 @@ void main() {
   vNormal2 = n;
   gl_Position = projectionMatrix * viewMatrix * world;
 }`;
-const SHAFT_FRAGMENT = /* glsl */ `
+export const SHAFT_FRAGMENT = /* glsl */ `
 uniform vec3 uColor;
 uniform float uGlow;
 uniform float uBaseY;

@@ -128,6 +128,26 @@ export class Avatar {
     this.scarf.shift(shift);
   }
 
+  private glowBase: Array<[MeshStandardMaterial, number]> | null = null;
+
+  /** Scales the wanderer's self-glow (1 = as built). Glide Trials fade it as the signal is lost (D128). */
+  setGlow(level: number): void {
+    if (!this.glowBase) {
+      this.glowBase = [];
+      const seen = new Set<MeshStandardMaterial>();
+      this.root.traverse((o) => {
+        const m = (o as Mesh).material;
+        for (const mat of Array.isArray(m) ? m : m ? [m] : []) {
+          if (mat instanceof MeshStandardMaterial && !seen.has(mat)) {
+            seen.add(mat);
+            this.glowBase!.push([mat, mat.emissiveIntensity]);
+          }
+        }
+      });
+    }
+    for (const [mat, base] of this.glowBase) mat.emissiveIntensity = base * level;
+  }
+
   update(dt: number, player: Player, interp: Vector3, ropeTarget: Vector3 | null): void {
     const flying = player.state === 'gliding' || player.state === 'towed';
     const open = player.sailOpen;

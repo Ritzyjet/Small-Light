@@ -126,6 +126,8 @@ export class Player {
   lastSafeVersion = 0;
 
   private recoverHold = 0;
+  /** Times the held Recover has fired (trials charge for it, D115). */
+  recoverCount = 0;
   catchTimer = 0;
   private caught = false;
   catchCount = 0;
@@ -272,6 +274,27 @@ export class Player {
     this.sailOpen = 1;
   }
 
+  /**
+   * Glide Trials (D113): a ring's speed boost of `amount` m/s, along the velocity (or the facing below
+   * `minSpeed`). It never takes speed above `cap`, and never cuts a speed already over it. Gliding
+   * adds airspeed; falling, towed and wall running add velocity; on the ground or a wall, nothing.
+   */
+  applyBoost(amount: number, minSpeed: number, cap: number): void {
+    const boosted = (old: number) => Math.max(old, Math.min(old + amount, cap));
+    if (this.state === 'gliding') {
+      this.glideSpeed = boosted(this.glideSpeed);
+      return;
+    }
+    if (this.state !== 'falling' && this.state !== 'towed' && this.state !== 'wallrunning') return;
+    const v = this.velocity;
+    const speed = v.length();
+    const dir = speed >= minSpeed ? this.tmp.copy(v).divideScalar(speed) : this.tmp.set(-Math.sin(this.heading), 0, -Math.cos(this.heading));
+    v.addScaledVector(dir, amount);
+    const target = boosted(speed);
+    const now = v.length();
+    if (now > target) v.multiplyScalar(target / now);
+  }
+
   fixedUpdate(dt: number, input: ControlInput, view: ViewInfo): void {
     this.previous.copy(this.position);
     this.grappleCooldown = Math.max(0, this.grappleCooldown - dt);
@@ -282,6 +305,7 @@ export class Player {
       this.recoverHold = input.isDown('recover') ? this.recoverHold + dt : 0;
       if (this.recoverHold >= tuning.catch.recoverHoldTime) {
         this.recoverHold = 0;
+        this.recoverCount++;
         this.startCatch();
       } else if (this.outOfBounds()) {
         this.startCatch();

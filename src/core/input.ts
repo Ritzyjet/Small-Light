@@ -7,7 +7,7 @@ import { tuning } from '../tuning';
  * so a press shorter than one fixed step is never lost.
  */
 
-export type Action = 'jump' | 'grapple' | 'stride' | 'recover' | 'pause' | 'interact';
+export type Action = 'jump' | 'grapple' | 'stride' | 'recover' | 'pause' | 'interact' | 'restart' | 'hud';
 
 export interface Binding {
   keys: string[];
@@ -24,11 +24,14 @@ export const defaultBindings: Record<Action, Binding> = {
   recover: { keys: ['KeyR'], mouseButtons: [], padButtons: [3] },
   pause: { keys: ['Escape'], mouseButtons: [], padButtons: [9] },
   interact: { keys: ['KeyE'], mouseButtons: [], padButtons: [2] },
+  // Glide Trials only (D116, D117): hold to restart the run; toggle the HUD.
+  restart: { keys: ['Backspace'], mouseButtons: [], padButtons: [8] },
+  hud: { keys: ['KeyH'], mouseButtons: [], padButtons: [] },
 };
 
 const ACTIONS = Object.keys(defaultBindings) as Action[];
 const MOVE_KEYS = { forward: ['KeyW', 'ArrowUp'], back: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'] };
-const BLOCK_DEFAULT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
+const BLOCK_DEFAULT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab', 'Backspace']);
 
 export type Device = 'kbm' | 'gamepad';
 
@@ -42,6 +45,8 @@ export class Input {
   bindings: Record<Action, Binding> = structuredClone(defaultBindings);
 
   private readonly keys = new Set<string>();
+  /** Keys pressed since the last frame, held or not: a tap shorter than a frame still counts. */
+  private readonly tapped = new Set<string>();
   private readonly mouseButtons = new Set<number>();
   private mouseDX = 0;
   private mouseDY = 0;
@@ -60,6 +65,7 @@ export class Input {
       if (BLOCK_DEFAULT.has(e.code)) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);
+      this.tapped.add(e.code);
       this.lastDevice = 'kbm';
     });
     on(window, 'keyup', (e) => this.keys.delete(e.code));
@@ -120,7 +126,7 @@ export class Input {
 
     for (const action of ACTIONS) {
       const b = this.bindings[action];
-      let isDown = b.keys.some((k) => this.keys.has(k)) || b.mouseButtons.some((m) => this.mouseButtons.has(m));
+      let isDown = b.keys.some((k) => this.keys.has(k) || this.tapped.has(k)) || b.mouseButtons.some((m) => this.mouseButtons.has(m));
       if (pad && b.padButtons.some((i) => buttonDown(pad, i))) {
         isDown = true;
         this.lastDevice = 'gamepad';
@@ -134,6 +140,7 @@ export class Input {
         this.released.add(action);
       }
     }
+    this.tapped.clear();
   }
 
   isDown(action: Action): boolean {

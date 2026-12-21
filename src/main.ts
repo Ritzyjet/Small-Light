@@ -41,6 +41,8 @@ import { SuperstructureVisuals } from './world/superstructure/visuals';
 import { applyWake } from './wake/wakeMaterial';
 import { HazeLayers } from './render/haze';
 import { DriftParticles } from './render/particles';
+import { TrialsMode } from './trials/trials';
+import { applyProfile } from './trials/profile';
 
 const ACTIONS: Action[] = ['jump', 'grapple', 'stride', 'recover', 'interact'];
 
@@ -70,6 +72,9 @@ async function main(): Promise<void> {
   const worldId = params.get('world') ?? DEFAULT_WORLD;
   const worldDef = worlds[worldId] ?? worlds[DEFAULT_WORLD]!;
   const districts = worldDef.districts;
+  // Glide Trials (glide-trials branch): its tuning profile goes over the story values for this mode only (D107).
+  const trialsLayout = worldDef.trials ?? null;
+  if (trialsLayout) applyProfile(tuning as unknown as Record<string, unknown>, tuning.trials.overrides);
   const rng = new Rng(seed);
   const scene = new Scene();
   const fog = applyFog(scene);
@@ -80,7 +85,8 @@ async function main(): Promise<void> {
   scene.add(world.colliderAnchor);
 
   // The wake (GDD 7): saved nodes start awake with no wave.
-  const save = loadSave(seed, undefined, worldDef.id);
+  // A trial always starts on the Launch Ledge, with nothing carried over (D108).
+  const save = trialsLayout ? null : loadSave(seed, undefined, worldDef.id);
   // D81: each node's wave lights only its own district.
   const nodeDistrict = new Map(districts.flatMap((d, i) => (d.nodes ?? []).map((n) => [n.id, i + 1] as const)));
   const wake = new WakeField({ nodes: districts.flatMap((d) => d.nodes ?? []) }, (id) => nodeDistrict.get(id) ?? 0);
@@ -154,8 +160,27 @@ async function main(): Promise<void> {
   const fade = new ScreenFade();
   player.onCatchTeleport = (p) => gust.trigger(p);
 
+  // Glide Trials T1: rings, the time bar, the run and quick restart.
+  const trials: TrialsMode | null = trialsLayout
+    ? new TrialsMode(trialsLayout, {
+        scene,
+        origin,
+        player,
+        avatar,
+        movers: world.movers,
+        onRestart: () => {
+          rig.yaw = trials!.spawnYaw;
+          rig.pitch = -0.2;
+          world.superstructure?.update(player.position, Infinity);
+          origin.update(player.position);
+          if (started && !paused && !document.pointerLockElement) input.requestPointerLock();
+        },
+      })
+    : null;
+
   /** Saves woken nodes and the last safe ground (GDD 7). */
   const writeNow = () =>
+    !trialsLayout &&
     writeSave({
       version: 1,
       seed,
@@ -279,7 +304,7 @@ async function main(): Promise<void> {
       if (e.code === 'KeyF' && !e.repeat) setFreeCamera(!freeCamera);
     });
     Object.assign(window, {
-      __sl: { scene, renderer, rig, origin, player, world, doors, playerCamera, input, stats, tuning, view, fly, setFreeCamera, wake, interaction, wakeDebug, simTime: () => simTime, writeNow },
+      __sl: { scene, renderer, rig, origin, player, world, doors, playerCamera, input, stats, tuning, view, fly, setFreeCamera, wake, interaction, wakeDebug, simTime: () => simTime, writeNow, trials },
     });
   }
 
@@ -324,6 +349,11 @@ async function main(): Promise<void> {
         else writeSettings(settings);
       },
       onRestart: () => {
+        if (trials) {
+          trials.restart(input);
+          setPaused(false);
+          return;
+        }
         clearSave(seed, undefined, worldDef.id);
         location.reload();
       },
@@ -342,7 +372,8 @@ async function main(): Promise<void> {
     }
   };
   document.addEventListener('pointerlockchange', () => {
-    if (started && !document.pointerLockElement && !freeCamera) setPaused(true);
+    // The trials results free the cursor for their button: not a pause.
+    if (started && !document.pointerLockElement && !freeCamera && !trials?.wantsCursor) setPaused(true);
   });
   let savedVersion = player.lastSafeVersion;
   let saveTimer = 0;
@@ -378,8 +409,11 @@ async function main(): Promise<void> {
       }
       // Furnace columns start as the valve's wave reaches them (M4); platforms carry whoever stands on them.
       world.updrafts.gate(wake, simTime, dt);
+      trials?.beforeStep(dt, input);
       carryOnPlatform(world.collider, player.position, player.state === 'grounded');
       player.fixedUpdate(dt, input, view);
+      // Rings are tested before the origin moves, so both ends of the step share one frame.
+      trials?.afterStep(dt);
       origin.update(player.position);
       // Small doors grind open as the wanderer nears (D69); saved once passable.
       if (doors.fixedUpdate(dt, cameraAbs.copy(player.position).add(origin.offset))) writeNow();
@@ -417,6 +451,10 @@ async function main(): Promise<void> {
       for (const v of visuals) v.update(dt, time, candidate?.id ?? null);
       for (const v of doorVisuals) v.update();
       avatar.update(dt, player, interp, player.ropeEnd(ropeTarget));
+      if (trials) {
+        trials.render(dt, rig.camera.position, input);
+        if (trials.wantsCursor && document.pointerLockElement) document.exitPointerLock();
+      }
       gust.update(dt);
       fade.set(player.catchFade);
       // The mood follows the wanderer, not the camera: on the ledge outside the small door the camera
@@ -453,6 +491,9 @@ async function main(): Promise<void> {
           `state  ${freeCamera ? 'free camera' : player.displayState}${player.skidTimer > 0 ? ' (skid)' : ''}  air ${player.air.toFixed(1)} m/s`,
           `glide  pitch ${(MathUtils.radToDeg(player.glidePitch)).toFixed(1)}°  bank ${(MathUtils.radToDeg(player.bank)).toFixed(0)}°  fov ${rig.camera.fov.toFixed(1)}`,
           `tow    ${player.tow ? `${player.tow.target.id} ${player.tow.time.toFixed(1)} s` : candidate ? `candidate ${candidate.id}` : '-'}  release ${player.lastReleaseSpeed.toFixed(1)} m/s`,
+          ...(trials
+            ? [`trial  ${trials.run.phase}  bar ${trials.run.bar.toFixed(1)} s  drain ×${trials.run.drain.toFixed(3)}  chain ${trials.run.chain}  score ${trials.run.score}  rings ${trials.run.ringsTaken}`]
+            : []),
           `catch  ${player.catchCount}  safe ${player.lastSafe.toArray().map((v) => v.toFixed(0)).join(', ')}${player.drafting ? `  deep draft ${player.draftLift.toFixed(0)} m/s` : ''}`,
           ...(world.superstructure && superVisuals
             ? [`cells  ${superVisuals.cellCount} drawn  ${superVisuals.instanceCount} instances  ${world.superstructure.collisionCells} colliding  ${world.superstructure.content.size} cached`]

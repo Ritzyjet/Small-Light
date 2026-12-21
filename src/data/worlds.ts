@@ -4,6 +4,9 @@ import { dormantHall } from './districts/dormantHall';
 import { foundry } from './districts/foundry';
 import { movementRange } from './districts/movementRange';
 import { superstructure } from './districts/superstructure';
+import { t1Layout } from './trials/t1';
+import { ringClearances } from '../trials/layout';
+import type { DistrictDef } from '../world/district';
 
 /**
  * The worlds the game can load (D17, D68). `well` is the game: the Dark Hull, the Dormant Hall and
@@ -13,7 +16,31 @@ import { superstructure } from './districts/superstructure';
  * floor, no ceiling and no bounds; the deep draft catches a fall (D94, D99). `range` is the old box
  * chamber, kept as the fixture the movement tests run on (`?world=range`).
  */
+/**
+ * Glide Trials T1 (D108, D126): the M1.5 superstructure with its flight lines' marker rings taken
+ * out (the trial rings replace them), and the rings' approach cones and sightlines kept clear of
+ * generated structure (D119, D121). Same district id, so the same seed gives the same structure.
+ */
+const trialsSuperstructure: DistrictDef = {
+  ...superstructure,
+  // The perch's updraft would lift a glider over the fourth ring of the opening dive: moved 120 m west.
+  updrafts: superstructure.updrafts.map((u, i) => (i === 0 ? { ...u, base: [u.base[0] - 120, u.base[1], u.base[2]] } : u)),
+  superstructure: {
+    ...superstructure.superstructure!,
+    lines: superstructure.superstructure!.lines.map((l) => ({ ...l, ringSpacing: Infinity })),
+    clear: [...(superstructure.superstructure!.clear ?? []), ...ringClearances(t1Layout.rings)],
+  },
+};
+
 export const worlds: Record<string, WorldDef> = {
+  trials: {
+    id: 'trials',
+    districts: [trialsSuperstructure],
+    spawn: { position: t1Layout.launch.spawn, yawDeg: t1Layout.launch.yawDeg },
+    catchAltitude: -Infinity,
+    deepDraft: superstructure.superstructure!.deepDraft,
+    trials: t1Layout,
+  },
   well: {
     id: 'well',
     districts: [darkHull, dormantHall, foundry],
@@ -36,4 +63,5 @@ export const worlds: Record<string, WorldDef> = {
   },
 };
 
-export const DEFAULT_WORLD = 'well';
+/** On the glide-trials branch the game opens on Glide Trials (D108); `?world=well` is the story. */
+export const DEFAULT_WORLD = 'trials';

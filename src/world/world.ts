@@ -9,6 +9,7 @@ import type { DistrictPhysics } from './districtPhysics';
 import type { Towable, Train } from './train';
 import { UpdraftField } from './updrafts';
 import type { Mover } from './movers';
+import type { TrialsLayout } from '../trials/layout';
 import type { BomberLine } from './bomberLine';
 import { CompoundCollider } from './platforms';
 import type { Collider, Platform } from './platforms';
@@ -56,6 +57,8 @@ export interface WorldDef {
   catchAltitude: number;
   /** M1.5 (D99): below this absolute height the deep draft lifts a falling wanderer back up. */
   deepDraft?: number;
+  /** Glide Trials (glide-trials branch): the rings and the Launch Ledge. Present: this world is a trial. */
+  trials?: TrialsLayout;
 }
 
 export interface World {

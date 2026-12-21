@@ -1066,6 +1066,127 @@ export const tuning = {
     gamepadLookSpeed: 2.6,
   },
 
+  // ───────────────────────── Glide Trials (glide-trials branch, trials doc) ─────────────────────────
+  /**
+   * The trials profile (D107). Only the trials world reads these; `overrides` is merged over the rest
+   * of this file when it loads, so trials can change glider values without touching the story game.
+   */
+  trials: {
+    /** Deep-merged over `tuning` (minus this block) when the trials world loads. Empty in T1. */
+    overrides: {},
+    run: {
+      /** The bar at the start, and its cap (s). Time over the cap is lost. */
+      startTime: 30,
+      cap: 60,
+      /** Drain (s per s), growing by `drainGrowth` of itself per ring taken, up to `drainMax` times (D111). */
+      drain: 1,
+      drainGrowth: 0.004,
+      drainMax: 1.6,
+      /** The next ring within this long continues the chain (s). */
+      chainWindow: 5,
+      /** Time and boost multiplier: 1 + step × this, at most `chainMax` (D110). */
+      chainStep: 0.05,
+      chainMax: 1.5,
+      /** Score multiplier: 1 + step × this, at most `scoreMax`. */
+      scoreStep: 0.1,
+      scoreMax: 3,
+      /** Below this speed (m/s) a boost pushes along the glider's facing instead of its velocity. */
+      boostMinSpeed: 14,
+      /** A boost never takes speed above this (m/s), the glide top speed (D113). */
+      boostCap: 95,
+      /** Held Recover costs this much of the bar (s). */
+      recoverCost: 5,
+      /** Hold Restart this long (s). */
+      restartHold: 1,
+      /** After the bar empties: controls stay live this long, then the results (s). */
+      endTime: 3,
+      /** The wanderer's self-glow fades to this share over the end (D128). */
+      endGlow: 0.15,
+    },
+    /** The Rings table: radius (m), time (s), boost (m/s), points. */
+    rings: {
+      standard: { radius: 14, time: 4, boost: 10, points: 100 },
+      tight: { radius: 7, time: 7, boost: 14, points: 250 },
+      moving: { radius: 12, time: 6, boost: 10, points: 150 },
+      rare: { radius: 10, time: 12, boost: 10, points: 500 },
+      discovery: { radius: 18, time: 10, boost: 6, points: 300 },
+    },
+    detection: {
+      /** A step longer than this (m) is a teleport (catch, restart), not flight: no ring test. */
+      maxStep: 5,
+    },
+    placement: {
+      /** Approach cone: length (m) each side, widening to `coneWidth` ring radii across (D119). */
+      coneLength: 40,
+      tightConeLength: 60,
+      coneWidth: 3,
+      /** Sightlines from each ring to its next two are kept clear of generated structure, this wide (m). */
+      chordRadius: 3,
+      /** Line of sight: at least `sightCount` rings or a beacon within `sightRange` (m). */
+      sightRange: 300,
+      sightCount: 2,
+      /** Rings on flight lines and open-space lines are this far apart along the path (m). */
+      spacing: 140,
+    },
+    visuals: {
+      /** Ring lime: rings only (and the HUD echoing them). */
+      ringColor: 0xc8ff3c,
+      /** Brightness over 1, so the bloom catches it. */
+      intensity: 3.2,
+      /** Hoop tube thickness as a share of the radius. */
+      tube: 0.045,
+      /** A full hoop within this (m); a pinprick out to `pinprickRange`. Rare hoops only within `rareRange`. */
+      hoopRange: 400,
+      pinprickRange: 1500,
+      rareRange: 200,
+      /** Pinprick size (px at pixel ratio 1) and brightness. */
+      pinprickSize: 5,
+      pinprickGlow: 1.6,
+      /** Rare rings' white halo: radius multiple and brightness. */
+      haloScale: 1.35,
+      haloColor: 0xffffff,
+      haloGlow: 0.5,
+      /** Collected: the hoop swells by this much while it fades over `burstTime` (s). */
+      burstScale: 0.7,
+      burstTime: 0.7,
+      /** Moving rings' trailing streak: length (m). */
+      streakLength: 40,
+      /** Discovery rings' lime shaft: radius (m), height (m), never thinner on screen than this (rad). */
+      shaftRadius: 5,
+      shaftHeight: 4000,
+      shaftMinAngle: 0.003,
+      shaftGlow: 0.55,
+      /** The shaft stands this far beside the ring (ring radii). */
+      shaftOffset: 1.6,
+    },
+    hud: {
+      /** Bar width at 1080 px of window height (scales with height), and its thickness (px). */
+      barWidth: 480,
+      barHeight: 10,
+      /** Thickness pulse below `pulseBelow` s: extra share, and rate (Hz, under 3). */
+      pulseBelow: 8,
+      pulse: 0.6,
+      pulseHz: 1.25,
+      /** Fill color thresholds (s). */
+      amberBelow: 20,
+      pinkBelow: 10,
+      /** A gain fills in over this long (s); its "+N s" label floats this long. */
+      gainFill: 0.3,
+      labelTime: 1.2,
+      tick: 10,
+    },
+    palette: {
+      baseColor: 0x0a0614,
+      magentaColor: 0xff2bd6,
+      cyanColor: 0x19e6ff,
+      violetColor: 0x8a4bff,
+      amberColor: 0xffb02e,
+      pinkColor: 0xff4f8b,
+      tealColor: 0x2ee6c8,
+      limeColor: 0xc8ff3c,
+    },
+  },
+
   // ───────────────────────── Debug only ─────────────────────────
   /** T9: free-fly camera, used until the player exists (M1). */
   debugFly: {
