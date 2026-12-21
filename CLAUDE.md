@@ -28,6 +28,7 @@ Third-person exploration game for desktop web (Vite + TypeScript + Three.js). A 
 | --- | --- |
 | M0 | Scaffolding: renderer, loop, input, floating origin, debug panel, tuning file |
 | M1 | Movement toy: walk, fall, glide, grapple, soft catch, camera in a test chamber |
+| M1.5 | Environment rework: streamed superstructure with no floor or ceiling, height fog, deep draft, node beacons |
 | M2 | Wake: nodes, color-wave shader, echoes, persistence |
 | M3 | Dark Hull and Dormant Hall: early chalk, small door, first reveal |
 | M4 | Foundry: bomber lines, platforms, updrafts, train tow |
@@ -38,6 +39,6 @@ Third-person exploration game for desktop web (Vite + TypeScript + Three.js). A 
 
 ## Commands
 
-- `npm run dev`: dev server (add `?debug` for the debug panel); the game starts in the Dark Hull, `?world=chamber` loads the movement test chamber
-- `npm test`: Vitest (movement acceptance tests run headless on the real chamber collision)
+- `npm run dev`: dev server (add `?debug` for the debug panel); the game starts in the Dark Hull, `?world=chamber` loads the streamed superstructure, `?world=range` the old movement-test box
+- `npm test`: Vitest (movement acceptance tests run headless on the real collision of the range fixture)
 - `npm run typecheck`

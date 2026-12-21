@@ -5,7 +5,7 @@ import type { Rng } from '../core/rng';
 import { tuning } from '../tuning';
 import type { AirBoxDef, DistrictDef, DoorDef, NodeDef, SolidDef, SolidMaterial, Vec3 } from './district';
 import { RailLoop } from './train';
-import { basisToDeg, generateObstacles, lineDistance, railDistance, updraftDistance } from './obstacles';
+import { basisToDeg, generateObstacles, lineDistance, pathLength, railDistance, ringSolids, samplePath, updraftDistance } from './obstacles';
 import { carveInteriors } from './interiors';
 
 /**
@@ -111,6 +111,16 @@ export function expandDistrict(def: DistrictDef, rng: Rng, worldAir: readonly Ai
       solids.push({ center: [c[0], c[1] + n.spine.height / 2, c[2]], size: [n.spine.width, n.spine.height, n.spine.width], material: 'dark' });
     }
   }
+  // M1.5: the superstructure's flight lines are marked by rings (the cells keep clear of them).
+  for (const line of def.superstructure?.lines ?? []) {
+    const length = pathLength(line);
+    const pos = new Vector3();
+    const dir = new Vector3();
+    for (let d = line.ringSpacing / 2; d < length; d += line.ringSpacing) {
+      samplePath(line, d, pos, dir);
+      solids.push(...ringSolids(pos, dir, line.ringRadius, line.ringTube));
+    }
+  }
   if (def.obstacles) {
     const keepClear = [...(def.obstacles.keepClear ?? []), ...nodes.map((n): [number, number, number] => [n.position[0], n.position[2], tuning.chamber.nodeClearance])];
     solids.push(...generateObstacles(def, { ...def.obstacles, keepClear }, rng.fork('obstacles')));
@@ -140,6 +150,13 @@ export function expandDistrict(def: DistrictDef, rng: Rng, worldAir: readonly Ai
     const pylons = Math.floor(rail.length / rail.def.pylonSpacing);
     for (let i = 0; i < pylons; i++) {
       rail.sample(i * rail.def.pylonSpacing, railPos, railTan);
+      // M1.5: with no floor, pylons drop from the track into the dark.
+      if (def.superstructure) {
+        const top = railPos.y - t.beamHeight;
+        const drop = tuning.superstructure.pylonDrop;
+        solids.push({ center: [railPos.x, top - drop / 2, railPos.z], size: [t.pylonSize, drop, t.pylonSize], material: 'metal' });
+        continue;
+      }
       if (!onFloor(railPos.x, railPos.z, t.pylonSize)) continue;
       // No pylon in a flight line's corridor or an updraft column: those stay clear.
       if (def.obstacles?.lines.some((l) => lineDistance(l, railPos.x, railPos.z) < l.clearance + t.pylonSize)) continue;

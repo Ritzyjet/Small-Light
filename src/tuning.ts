@@ -536,6 +536,123 @@ export const tuning = {
   },
 
   /** Speed streaks around the camera (playtest note 2); off with reduce motion. */
+  /**
+   * M1.5 (D94-D104): the streamed superstructure that replaces the chamber's box. 400 m cells,
+   * generated from their coordinates and the seed, with no floor and no ceiling.
+   */
+  superstructure: {
+    cellSize: 400,
+    /**
+     * The density rule (D97): multiplies every generated count of medium and small things. At 1,
+     * something passes within `metric.near` m of a cruising glider within `metric.window` s in at
+     * least `metric.target` of the flight volume (tested).
+     */
+    density: 1,
+    metric: { window: 2, near: 30, target: 0.8 },
+    /** Draw radii (m, camera to a cell's bounds) per quality preset. Panels: LOD 0, 1, 2. */
+    radii: {
+      low: { huge: 2600, medium: 1000, small: 520, panels: [120, 320, 640] as [number, number, number] },
+      medium: { huge: 3600, medium: 1400, small: 720, panels: [170, 460, 900] as [number, number, number] },
+      high: { huge: 4000, medium: 1800, small: 900, panels: [230, 620, 1200] as [number, number, number] },
+    },
+    /** Generated things never reach further than this outside their own cell (m). */
+    overhang: 140,
+    /** Collision is built ahead for cells this close to the wanderer, and dropped beyond `collisionDrop`. */
+    collisionRadius: 300,
+    collisionDrop: 800,
+    /** Cell content and LOD changes applied per frame, nearest first; collision builds per frame. */
+    visualBudget: 40,
+    collisionBudget: 2,
+    /** Streaming and LOD are re-evaluated after the camera moves this far (m). */
+    lodStep: 20,
+    /** Instance pools re-center after the camera drifts this far from their anchor (m). */
+    reanchorDistance: 3000,
+
+    // Huge forms (hundreds of meters).
+    spar: { perColumn: [0, 3] as [number, number], width: [26, 72] as Range, run: [2, 7] as [number, number], runChance: 0.78 },
+    girder: { chance: 0.4, size: [14, 36] as Range, run: [1, 5] as [number, number], runChance: 0.6 },
+    mass: { chance: 0.38, size: [70, 240] as Range },
+    ring: { chance: 0.07, radius: [70, 170] as Range, tube: 0.07, segments: [36, 6] as [number, number] },
+    /** Where a spar's run ends, a cap this much wider and this tall. */
+    cap: { out: 10, height: [16, 40] as Range },
+
+    // Medium (20-60 m).
+    rib: { spacing: [30, 60] as Range, thickness: [2, 4] as Range, out: [3, 9] as Range },
+    cluster: { perCell: 12, parts: [3, 9] as [number, number], size: [6, 28] as Range, windowChance: 0.75, skewDeg: 12 },
+    truss: { perCell: 16, thickness: [2, 5] as Range, length: [30, 220] as Range, endBlock: [6, 14] as Range },
+    tank: { perCell: 5, diameter: [10, 26] as Range, height: [18, 50] as Range, segments: 12 },
+    /** Masses hanging in the open on long cables (the rule's main filler between the spars). */
+    hanging: { perCell: 14, size: [18, 55] as Range, cable: [1, 2.4] as Range },
+
+    // Small detail (3-10 m).
+    cable: { perCell: 34, thickness: [0.4, 1.2] as Range, length: [20, 180] as Range, free: 30 },
+    light: { perCell: 70, size: [0.6, 1.8] as Range, warmColor: 0xffb070, coolColor: 0x9fd8ff, paleColor: 0xffe0a0 },
+    panel: { size: [5, 12] as Range, depth: [0.3, 1.4] as Range, coverage: 0.4, patch: [3, 7] as [number, number], major: 0.25 },
+    /** Straylight windows on cluster parts: a grid of cells (m), the share lit, their color. */
+    windows: { cell: [3.2, 2.6] as [number, number], size: [0.55, 0.42] as [number, number], lit: 0.24, color: 0xffc88a, intensity: 1.8 },
+    /** Dormant shades: huge forms, medium kit and panels vary between these factors of the palette color. */
+    shade: [0.75, 1.25] as Range,
+    lightIntensity: 2.4,
+
+    // What hand-placed things keep clear of the generated structure (m, D96).
+    clearance: { margin: 8, rail: 24, updraft: 16, node: 45, shaft: 16, mover: 20, landmark: 60, guide: 4 },
+    /** Rail pylons drop this far below the track into the dark (no floor to stand on). */
+    pylonDrop: 520,
+  },
+
+  /** M1.5 (D99): with no floor, a deep draft far below lifts a falling wanderer back up. */
+  deepDraft: {
+    /** Lift (m/s) at the draft's top and at full strength `ramp` m below it. */
+    lift: [30, 62] as Range,
+    ramp: 80,
+    /** How fast the lift builds (1/s), and how hard it brakes a fall before the sail is open. */
+    response: 4,
+    fallBrake: 1.5,
+    /** The draft carries the wanderer up to their last safe ground's height plus this (at least `minRise` above its top). */
+    above: 40,
+    minRise: 300,
+    /** Lift eases off over this many meters below the target height. */
+    ease: 120,
+    /** Neither sinking nor rising `stuckRise` m for `stuckTime` s (caught under something) falls back to the fade catch. */
+    stuckTime: 5,
+    stuckRise: 6,
+  },
+
+  /** M1.5 (D100): dust and sparks drifting through a volume that wraps around the camera. */
+  particles: {
+    box: 90,
+    dust: { low: 900, medium: 1800, high: 3000 },
+    sparks: { low: 60, medium: 140, high: 240 },
+    dustSize: 0.16,
+    sparkSize: 0.35,
+    dustColor: 0x8a8fa0,
+    sparkColor: 0xffb060,
+    drift: [0.6, -0.15, 0.3] as [number, number, number],
+    sparkFall: 2.2,
+    sparkLife: 2.5,
+    /** In the deep draft the dust streams upward at this share of the lift. */
+    draftStream: 0.8,
+  },
+
+  /** M1.5 (D98): height fog and the far silhouettes in haze layers. */
+  haze: {
+    /** Fog color mixes from below to above over view-direction y in [-spread, spread]. */
+    spread: 0.55,
+    /** Fog is this much thicker looking down (multiplier on depth at straight down). */
+    belowThickness: 0.6,
+    /** Silhouettes keep their direction but move this share of the camera's travel (the rest is parallax). */
+    follow: 0.97,
+    rings: { count: 7, radius: [3000, 9000] as Range, tube: [40, 160] as Range, arc: [0.9, 2.6] as Range, height: [2500, 7000] as Range, distance: [4000, 12000] as Range },
+    hanging: { count: 26, width: [150, 700] as Range, length: [3000, 9000] as Range, bottom: [-800, 1800] as Range, distance: [4500, 13000] as Range },
+    cubes: { count: 16, size: [900, 3200] as Range, depth: [3500, 9000] as Range, distance: [0, 11000] as Range },
+    /** Layer tint against the sky: overhead silhouettes darker, those below lighter (multipliers). */
+    tintAbove: 0.45,
+    tintAround: 0.6,
+    tintBelow: 2.2,
+    /** How much of the silhouette a layer keeps, nearest to farthest (the rest is haze). */
+    keep: [0.75, 0.25] as Range,
+  },
+
   streaks: {
     count: 140,
     /** Visible from this speed... */
@@ -573,10 +690,10 @@ export const tuning = {
     waveSpeed: 80,
     /** D13: echo delay = distance / echoSpeed. */
     echoSpeed: 300,
-    /** D58: Interact works within this horizontal distance of a node's pedestal center... */
-    interactRadius: 2.6,
+    /** D58, D101: Interact works within this horizontal distance of a node's pedestal center... */
+    interactRadius: 6,
     /** ...and this far above or below its ground point. */
-    interactHeight: 2.5,
+    interactHeight: 5,
     /** Letting go early drains the hold this many times faster than it fills. */
     chargeDrainRate: 2,
   },
@@ -624,6 +741,43 @@ export const tuning = {
     /** D5: the first-use key glyph floats this high above the node and is this big (m). */
     glyphHeight: 3.1,
     glyphSize: 0.7,
+    /**
+     * M1.5 (D101): the beacon. A warm vertical shaft through every dormant node, fading out up and
+     * down; never thinner on screen than `shaftMinAngle` (rad), so it reads from 2 km and more.
+     */
+    shaft: {
+      radius: 6,
+      minAngle: 0.0035,
+      height: 5000,
+      /** Brightness falls off over this many meters above and below the node. */
+      fade: [1600, 500] as Range,
+      color: [2.6, 1.25, 0.45] as [number, number, number],
+      /** A wide faint halo around the core (radius multiple, brightness). */
+      halo: [6, 0.1] as Range,
+      /** The slow breath: period (s) and brightness range. */
+      breathPeriod: 6.5,
+      breath: [0.55, 1.0] as Range,
+      /** Once awake, the shaft settles to this share, then fades out over `awakeFade` s. */
+      awake: 0.0,
+      awakeFade: 6,
+    },
+    /** Converging strips: dashes along rays toward the node; light runs inward along them. */
+    guides: {
+      start: 24,
+      dash: 26,
+      gap: 14,
+      width: 0.7,
+      pitchDeg: 28,
+      color: [1.0, 0.7, 0.35] as [number, number, number],
+      intensity: 1.6,
+      /** Light pulses run inward at this speed (m/s), this far apart (m). */
+      flowSpeed: 70,
+      flowSpacing: 180,
+      /** Brighter toward the node: share of the glow kept at the far end. */
+      farGlow: 0.35,
+    },
+    /** A low hum from each dormant node, louder on approach and panned to where it is (D101). */
+    hum: { freq: 49, fifth: 1.5, gain: 0.16, range: 1800, near: 25 },
   },
 
   // ───────────────────────── Creatures (§8) ─────────────────────────
@@ -858,6 +1012,10 @@ export const tuning = {
     rimColor: 0x7fa6e0,
     /** Distant fog tints toward dark blue rather than black. */
     fogColor: 0x1c2640,
+    /** M1.5 (D98): height fog, off unless a district turns it on: fog color looking down and up. */
+    heightFog: 0,
+    fogBelowColor: 0x1c2640,
+    fogAboveColor: 0x1c2640,
     /** A soft warm light that follows the wanderer. */
     playerLight: {
       intensity: 60,

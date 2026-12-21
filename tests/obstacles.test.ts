@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Scene, Vector3 } from 'three';
 import { FloatingOrigin } from '../src/core/floatingOrigin';
 import { Rng } from '../src/core/rng';
-import { testChamber } from '../src/data/districts/testChamber';
+import { movementRange } from '../src/data/districts/movementRange';
 import { expandDistrict } from '../src/world/districtGeometry';
 import { emptyRayHit } from '../src/world/collision';
 import { buildDistrictPhysics } from '../src/world/districtPhysics';
@@ -12,9 +12,9 @@ import { tuning } from '../src/tuning';
 /** Playtest note 3: the obstacle field is seeded, and its lines, updrafts and rail stay usable. */
 describe('obstacle field', () => {
   it('is the same for the same seed and different for another', () => {
-    const a = expandDistrict(testChamber, rng('small-light')).solids;
-    const b = expandDistrict(testChamber, rng('small-light')).solids;
-    const c = expandDistrict(testChamber, rng('other-seed')).solids;
+    const a = expandDistrict(movementRange, rng('small-light')).solids;
+    const b = expandDistrict(movementRange, rng('small-light')).solids;
+    const c = expandDistrict(movementRange, rng('other-seed')).solids;
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
     expect(JSON.stringify(a)).not.toBe(JSON.stringify(c));
     // Plenty of things to fly around: well beyond the authored solids, ribs, scatter and pylons.
@@ -31,7 +31,7 @@ describe('obstacle field', () => {
       const from = new Vector3();
       const blocked: string[] = [];
 
-      for (const line of testChamber.obstacles!.lines) {
+      for (const line of movementRange.obstacles!.lines) {
         // Along the path, and offset sideways and vertically by 60% of the ring radius.
         const o = line.ringRadius * 0.6;
         const offsets = [[0, 0], [o, 0], [-o, 0], [0, o], [0, -o]] as const;
@@ -49,7 +49,7 @@ describe('obstacle field', () => {
         }
       }
 
-      for (const u of testChamber.updrafts) {
+      for (const u of movementRange.updrafts) {
         for (const [dx, dz] of [[0, 0], [u.radius * 0.6, 0], [-u.radius * 0.6, 0], [0, u.radius * 0.6], [0, -u.radius * 0.6]] as const) {
           from.set(u.base[0] + dx, u.base[1] + u.height, u.base[2] + dz);
           if (collision.raycast(from, dir.set(0, -1, 0), u.height - 1, hit)) blocked.push(`updraft ${u.base} at ${hit.point.toArray().map(Math.round)}`);
@@ -61,7 +61,7 @@ describe('obstacle field', () => {
       const p1 = new Vector3();
       const tan = new Vector3();
       const step = 20;
-      for (const def of testChamber.rails) for (const lift of [tuning.train.carHeight / 2, 25]) {
+      for (const def of movementRange.rails) for (const lift of [tuning.train.carHeight / 2, 25]) {
         const rail = new RailLoop(def);
         for (let s = 0; s < rail.length; s += step) {
           rail.sample(s, p0, tan);
@@ -83,7 +83,7 @@ describe('obstacle field', () => {
 function buildCollision(seed: string) {
   const scene = new Scene();
   const origin = new FloatingOrigin(scene, tuning.origin.rebaseDistance, tuning.origin.snap);
-  const physics = buildDistrictPhysics(testChamber, origin, rng(seed));
+  const physics = buildDistrictPhysics(movementRange, origin, rng(seed));
   scene.add(physics.colliderAnchor);
   return physics.collision;
 }

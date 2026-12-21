@@ -58,7 +58,7 @@ export class CollisionWorld {
 
   constructor(
     geometry: BufferGeometry,
-    private readonly anchor: Object3D,
+    private readonly anchor: Pick<Object3D, 'position'>,
   ) {
     this.bvh = new MeshBVH(geometry);
   }

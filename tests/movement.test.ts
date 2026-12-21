@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { trimAngle, idealPullUpGain } from '../src/player/glideModel';
-import { testChamber as chamber } from '../src/data/districts/testChamber';
+import { movementRange as chamber } from '../src/data/districts/movementRange';
 import { tuning } from '../src/tuning';
 import { makeHarness } from './helpers';
 

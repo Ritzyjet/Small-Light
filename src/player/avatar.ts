@@ -19,7 +19,7 @@ import {
 } from 'three';
 import type { Scene } from 'three';
 import { tuning } from '../tuning';
-import type { CollisionWorld } from '../world/collision';
+import type { Collider } from '../world/platforms';
 import { emptyRayHit } from '../world/collision';
 import type { Player } from './player';
 
@@ -64,7 +64,7 @@ export class Avatar {
 
   constructor(
     scene: Scene,
-    private readonly collision: CollisionWorld,
+    private readonly collision: Collider,
   ) {
     // A faint warm self-glow keeps the small figure readable against the dark machine (GDD 3, 9).
     const glow = tuning.avatar.selfGlow;

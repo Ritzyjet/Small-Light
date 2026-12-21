@@ -105,7 +105,7 @@ const euler = new Euler();
 const deg = (r: number) => MathUtils.radToDeg(r);
 
 /** A ring of box segments facing `dir`, centered at `c`. */
-function ringSolids(c: Vector3, dir: Vector3, radius: number, tube: number): SolidDef[] {
+export function ringSolids(c: Vector3, dir: Vector3, radius: number, tube: number): SolidDef[] {
   const t = tuning.chamber;
   const up = new Vector3(0, 1, 0);
   const right = new Vector3().crossVectors(dir, up);

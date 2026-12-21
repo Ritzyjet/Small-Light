@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { tuning } from '../src/tuning';
-import { testChamber } from '../src/data/districts/testChamber';
+import { movementRange } from '../src/data/districts/movementRange';
 import { RailLoop } from '../src/world/train';
 import type { Train } from '../src/world/train';
 import { makeHarness } from './helpers';
@@ -165,7 +165,7 @@ describe('grapple: the rope', () => {
 });
 
 describe('coaster train', () => {
-  const rail = new RailLoop(testChamber.rails[0]!);
+  const rail = new RailLoop(movementRange.rails[0]!);
 
   it('is a real coaster: steep drops and climbs, banked turns, fast in the dips and slow over crests', () => {
     const p = new Vector3();

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FloatingOrigin } from '../src/core/floatingOrigin';
 import { Rng } from '../src/core/rng';
 import { loadSave, writeSave } from '../src/core/save';
-import { testChamber } from '../src/data/districts/testChamber';
+import { movementRange } from '../src/data/districts/movementRange';
 import { tuning } from '../src/tuning';
 import type { DistrictDef, NodeDef } from '../src/world/district';
 import { buildDistrictPhysics } from '../src/world/districtPhysics';
@@ -17,7 +17,7 @@ import { makeHarness } from './helpers';
  */
 
 const DT = 1 / tuning.sim.hz;
-const nodes = testChamber.nodes ?? [];
+const nodes = movementRange.nodes ?? [];
 const nodeById = (id: string) => nodes.find((n) => n.id === id)!;
 
 /** Relative luminance of a linear color. */
@@ -39,7 +39,7 @@ class MemoryStorage {
 describe('the test chamber nodes', () => {
   it('has three nodes at clearly different distances from the spawn', () => {
     expect(nodes).toHaveLength(3);
-    const spawn = new Vector3(...testChamber.spawn.position);
+    const spawn = new Vector3(...movementRange.spawn.position);
     const d = nodes.map((n) => spawn.distanceTo(new Vector3(...n.position))).sort((a, b) => a - b);
     expect(d[0]!).toBeLessThan(300);
     expect(d[1]!).toBeGreaterThan(1500);
@@ -50,7 +50,7 @@ describe('the test chamber nodes', () => {
     const ped = tuning.wake.pedestalSize;
     for (const seed of ['small-light', 'wake-2', 'wake-3']) {
       const origin = new FloatingOrigin(new Scene(), tuning.origin.rebaseDistance, tuning.origin.snap);
-      const physics = buildDistrictPhysics(testChamber, origin, new Rng(seed).fork('district:test-chamber'));
+      const physics = buildDistrictPhysics(movementRange, origin, new Rng(seed).fork('district:test-chamber'));
       const hit = { distance: 0, point: new Vector3(), normal: new Vector3() };
       for (const n of nodes) {
         const [x, y, z] = n.position;
@@ -119,7 +119,7 @@ describe('the color wave', () => {
   });
 
   it('wakes props wholly inside the wave through their group flag, and leaves floors and walls to the wave', () => {
-    const field = new WakeField(testChamber);
+    const field = new WakeField(movementRange);
     const cliff = nodeById('node-cliff');
     const group = field.nodeGroup('node-cliff');
     expect(group).toBeGreaterThan(0);
@@ -136,7 +136,7 @@ describe('the color wave', () => {
   it('keeps distant awake props awake when their wave is not among the 24 nearest volumes', () => {
     // A district with 30 nodes in a line, 1 km apart.
     const many: NodeDef[] = Array.from({ length: 30 }, (_, i) => ({ id: `n${i}`, kind: 'beacon', position: [i * 1000, 0, 0], wakeRadius: 300, echoes: [] }));
-    const def: DistrictDef = { ...testChamber, nodes: many };
+    const def: DistrictDef = { ...movementRange, nodes: many };
     const saved = tuning.wake.maxGroups;
     tuning.wake.maxGroups = 64;
     try {
@@ -159,7 +159,7 @@ describe('the color wave', () => {
 
 describe('echoes', () => {
   it('fire in distant props with delays of distance / echoSpeed (D13)', () => {
-    const field = new WakeField(testChamber);
+    const field = new WakeField(movementRange);
     const arrivals: Array<{ id: string; time: number }> = [];
     field.events = { onEcho: (v, time) => arrivals.push({ id: v.id, time }) };
     field.activate('node-far', 0);
@@ -189,8 +189,8 @@ describe('echoes', () => {
 
 describe('accessibility: never more than 3 flashes per second', () => {
   it('holds for the worst case: all three nodes woken back to back, with every echo, seen from anywhere', () => {
-    const field = new WakeField(testChamber);
-    const pal = testChamber.palette;
+    const field = new WakeField(movementRange);
+    const pal = movementRange.palette;
     const dormant = lum(new Color(pal.rock));
     const awake = lum(new Color(pal.awake.rock)) + lum(new Color(pal.awake.rock)) * tuning.wake.awakeEmissive;
     const e = tuning.wake.edgeColor;
@@ -257,7 +257,7 @@ describe('accessibility: never more than 3 flashes per second', () => {
 
 describe('activation', () => {
   it('needs a 1.2 s hold beside a dormant node, on the ground; letting go drains it', () => {
-    const field = new WakeField(testChamber);
+    const field = new WakeField(movementRange);
     const hold = new NodeInteraction(field);
     const n = nodeById('node-cliff');
     const beside = new Vector3(n.position[0], n.position[1], n.position[2] + 2);
@@ -265,7 +265,7 @@ describe('activation', () => {
     const step = (held: boolean, grounded = true, at = beside) => hold.update(DT, (t += DT), at, grounded, held);
 
     // Out of reach, or airborne: nothing.
-    for (let i = 0; i < 200; i++) expect(step(true, true, new Vector3(n.position[0], n.position[1], n.position[2] + 6))).toBeNull();
+    for (let i = 0; i < 200; i++) expect(step(true, true, new Vector3(n.position[0], n.position[1], n.position[2] + tuning.activation.interactRadius + 1))).toBeNull();
     for (let i = 0; i < 200; i++) expect(step(true, false)).toBeNull();
     expect(field.activated.size).toBe(0);
 
@@ -291,7 +291,7 @@ describe('activation', () => {
 
   it('works end to end with the real wanderer on the real chamber: walk up, hold Interact', () => {
     const h = makeHarness();
-    const field = new WakeField(testChamber);
+    const field = new WakeField(movementRange);
     const hold = new NodeInteraction(field);
     const n = nodeById('node-spire');
     h.player.teleport(new Vector3(n.position[0] + 6, n.position[1], n.position[2]), Math.PI / 2);
@@ -316,18 +316,18 @@ describe('activation', () => {
 describe('persistence', () => {
   it('reload keeps activations: woken nodes come back awake at once, with no wave', () => {
     const storage = new MemoryStorage();
-    const before = new WakeField(testChamber);
+    const before = new WakeField(movementRange);
     before.activate('node-cliff', 0);
     before.activate('node-far', 3);
     writeSave({ version: 1, seed: 'small-light', activatedNodes: [...before.activated], lastSafe: [1, 2, 3] }, storage);
 
     const save = loadSave('small-light', storage);
     expect(save?.activatedNodes).toEqual(['node-cliff', 'node-far']);
-    const after = new WakeField(testChamber);
+    const after = new WakeField(movementRange);
     const events: string[] = [];
     after.events = { onActivate: (n) => events.push(n.id), onEcho: (v) => events.push(v.id) };
     after.restore(save!.activatedNodes, 0);
-    after.update(0, new Vector3(...testChamber.spawn.position), tuning.wake.sortInterval);
+    after.update(0, new Vector3(...movementRange.spawn.position), tuning.wake.sortInterval);
 
     expect([...after.activated]).toEqual(['node-cliff', 'node-far']);
     expect(events).toEqual([]);
@@ -355,7 +355,7 @@ describe('persistence', () => {
     expect(loadSave('small-light', storage)).toBeNull();
     storage.setItem('small-light:save:v1:small-light', JSON.stringify({ version: 1, seed: 'small-light', world: 'well', activatedNodes: ['node-cliff', 7, 'gone'], lastSafe: null }));
     const save = loadSave('small-light', storage)!;
-    const field = new WakeField(testChamber);
+    const field = new WakeField(movementRange);
     field.restore(save.activatedNodes, 0);
     expect([...field.activated]).toEqual(['node-cliff']);
     const throwing = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('full'); }, removeItem: () => undefined };
@@ -368,7 +368,7 @@ describe('cost', () => {
   it('the CPU side of 24 volumes (update, sort, uniform fill) stays far under 1 ms', async () => {
     const { updateWakeUniforms } = await import('../src/wake/wakeMaterial');
     const many: NodeDef[] = Array.from({ length: 24 }, (_, i) => ({ id: `n${i}`, kind: 'beacon', position: [i * 200, 0, 0], wakeRadius: 300, echoes: [] }));
-    const field = new WakeField({ ...testChamber, nodes: many });
+    const field = new WakeField({ ...movementRange, nodes: many });
     many.forEach((n, i) => field.activate(n.id, i * 0.1));
     const cam = new Vector3();
     const offset = new Vector3();

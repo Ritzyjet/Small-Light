@@ -1,7 +1,7 @@
 import { MathUtils, Vector3 } from 'three';
 import type { CameraRig } from '../core/camera';
 import { tuning } from '../tuning';
-import type { CollisionWorld } from '../world/collision';
+import type { Collider } from '../world/platforms';
 import { emptyRayHit } from '../world/collision';
 import type { Player } from './player';
 
@@ -37,7 +37,7 @@ export class PlayerCamera {
 
   constructor(
     private readonly rig: CameraRig,
-    private readonly collision: CollisionWorld,
+    private readonly collision: Collider,
   ) {}
 
   get chasing(): boolean {

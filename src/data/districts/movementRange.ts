@@ -2,6 +2,9 @@ import { defineDistrict } from '../../world/district';
 import type { SolidDef, Vec3 } from '../../world/district';
 
 /**
+ * The movement range (M1.5, D94): the M1 test chamber, kept as the fixture the movement acceptance
+ * tests run on (`?world=range`). The game's chamber is now the streamed superstructure.
+ *
  * M1 movement toy (GDD 14): one huge, empty test chamber.
  *
  * Layout (absolute meters, -z is "forward" from the spawn):
@@ -41,9 +44,9 @@ for (let i = 1; i * BALCONY_STEP < SPIRE.height; i++) {
   balconyLips.push({ center: [SPIRE.x + dx * lip, y + 0.1, SPIRE.z + dz * lip], size: dx !== 0 ? [0.8, 0.2, width] : [width, 0.2, 0.8] });
 }
 
-export const testChamber = defineDistrict({
+export const movementRange = defineDistrict({
   id: 'test-chamber',
-  name: 'Test chamber',
+  name: 'Movement range',
   palette: {
     rock: 0x2a2d3a,
     metal: 0x353a4a,

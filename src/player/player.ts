@@ -43,6 +43,8 @@ export interface PlayerWorld {
   towables: readonly Towable[];
   origin: FloatingOrigin;
   catchAltitude: number;
+  /** M1.5 (D99): below this absolute height the deep draft lifts a falling wanderer back up. */
+  deepDraft?: number;
   /** Absolute bounds. */
   boundsMin: Vector3;
   boundsMax: Vector3;
@@ -127,6 +129,13 @@ export class Player {
   catchTimer = 0;
   private caught = false;
   catchCount = 0;
+  /** M1.5: carried by the deep draft, and its lift now (m/s, for the dust and the wind). */
+  drafting = false;
+  draftLift = 0;
+  private draftTarget = 0;
+  /** Lowest height since the draft last made progress, and how long it has made none. */
+  private draftLow = 0;
+  private draftStill = 0;
   /** Called at the moment of the catch teleport, with the new local feet position. */
   onCatchTeleport: ((local: Vector3) => void) | null = null;
 
@@ -278,6 +287,8 @@ export class Player {
         this.startCatch();
       }
     }
+
+    this.updateDeepDraft(dt);
 
     const stumbling = this.stumbleTimer > 0;
     if (stumbling) this.stumbleTimer = Math.max(0, this.stumbleTimer - dt);
@@ -493,6 +504,8 @@ export class Player {
     if (speed > 0) v.multiplyScalar(Math.max(0, 1 - k * speed * dt));
     if (v.length() > f.terminalSpeed) v.setLength(f.terminalSpeed);
 
+    // M1.5: the deep draft brakes a fall while the sail opens.
+    if (this.draftLift > 0) v.y = Math.min(v.y + this.draftLift * dt * tuning.deepDraft.fallBrake, Math.max(v.y, this.draftLift));
     const before = this.tmp3.copy(v);
     this.moveAndCollide(this.tmp.copy(v).multiplyScalar(dt), this.contact);
 
@@ -580,7 +593,7 @@ export class Player {
       this.flutterSink = MathUtils.lerp(this.flutterSink, 0, 1 - Math.exp(-dt * 2));
     }
 
-    this.air = this.world.updrafts ? this.world.updrafts.sample(this.position) : 0;
+    this.air = (this.world.updrafts ? this.world.updrafts.sample(this.position) : 0) + this.draftLift;
     const v = this.glideVelocity(this.tmp2);
     const move = this.tmp.copy(v);
     move.y += this.air + this.flutterSink + this.stallSink;
@@ -1204,6 +1217,60 @@ export class Player {
       this.state = 'falling';
       this.lastReleaseSpeed = v.length();
     }
+  }
+
+  // ───────────────────────── Deep draft (M1.5, D99) ─────────────────────────
+
+  /**
+   * With no floor, the soft catch is a wind: below the draft's top a falling or gliding wanderer's
+   * sail fills and the draft carries them back up to the height of their last safe ground. Caught
+   * under something and not rising, it falls back to the fade catch.
+   */
+  private updateDeepDraft(dt: number): void {
+    const top = this.world.deepDraft;
+    const d = tuning.deepDraft;
+    const airborne = this.state === 'falling' || this.state === 'gliding';
+    // Only standing somewhere (or the fade catch) ends it: brushing a wall on the way up does not.
+    if (top === undefined || this.state === 'grounded' || this.state === 'recovering' || this.state === 'towed') {
+      this.drafting = false;
+      this.draftLift = 0;
+      return;
+    }
+    const y = this.world.origin.toAbsolute(this.position, this.tmp).y;
+    if (!this.drafting && y < top) {
+      this.drafting = true;
+      this.draftTarget = Math.max(this.lastSafe.y + d.above, top + d.minRise);
+      this.draftLow = y;
+      this.draftStill = 0;
+    }
+    if (this.drafting && y >= this.draftTarget) this.drafting = false;
+    let lift = 0;
+    if (this.drafting && !airborne) {
+      // On a wall or a handhold: hold the lift, and no clock runs.
+      this.draftStill = 0;
+      return;
+    }
+    if (this.drafting) {
+      // Still sinking (the draft braking a fall) or rising is progress; hanging level is not.
+      if (y < this.draftLow || y > this.draftLow + d.stuckRise) {
+        this.draftLow = y;
+        this.draftStill = 0;
+      } else if ((this.draftStill += dt) >= d.stuckTime) {
+        this.drafting = false;
+        this.draftLift = 0;
+        this.startCatch();
+        return;
+      }
+      // The gust fills the sail.
+      if (this.state === 'falling' && !this.unfurling) {
+        this.unfurling = true;
+        this.unfurlTimer = 0;
+      }
+      lift = y < top ? MathUtils.lerp(d.lift[0], d.lift[1], MathUtils.clamp((top - y) / d.ramp, 0, 1)) : d.lift[1];
+      lift *= MathUtils.clamp((this.draftTarget - y) / d.ease, 0.2, 1);
+    }
+    this.draftLift += (lift - this.draftLift) * (1 - Math.exp(-dt * d.response));
+    if (!this.drafting && this.draftLift < 0.05) this.draftLift = 0;
   }
 
   // ───────────────────────── Soft catch ─────────────────────────

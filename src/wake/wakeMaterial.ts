@@ -60,6 +60,7 @@ const VERTEX_BODY = /* glsl */ `
 `;
 
 const FRAGMENT_HEAD = /* glsl */ `
+#define SMALL_LIGHT_WAKE
 #define WAKE_MAX_VOLUMES ${MAX_VOLUMES}
 #define WAKE_MAX_GROUPS ${MAX_GROUPS}
 uniform vec4 wakeVolumes[ WAKE_MAX_VOLUMES ];

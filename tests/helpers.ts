@@ -2,7 +2,7 @@ import { Scene, Vector2, Vector3 } from 'three';
 import { FloatingOrigin } from '../src/core/floatingOrigin';
 import type { Action } from '../src/core/input';
 import { Rng } from '../src/core/rng';
-import { testChamber } from '../src/data/districts/testChamber';
+import { movementRange } from '../src/data/districts/movementRange';
 import { Player } from '../src/player/player';
 import type { ControlInput, ViewInfo } from '../src/player/player';
 import { tuning } from '../src/tuning';
@@ -60,17 +60,17 @@ export interface Harness {
 export function makeHarness(options: { updrafts?: boolean } = {}): Harness {
   const scene = new Scene();
   const origin = new FloatingOrigin(scene, tuning.origin.rebaseDistance, tuning.origin.snap);
-  const physics = buildDistrictPhysics(testChamber, origin, new Rng('small-light').fork('district:test-chamber'));
+  const physics = buildDistrictPhysics(movementRange, origin, new Rng('small-light').fork('district:test-chamber'));
   scene.add(physics.colliderAnchor);
   physics.updrafts.enabled = options.updrafts ?? true;
-  const spawn = new Vector3(...testChamber.spawn.position);
+  const spawn = new Vector3(...movementRange.spawn.position);
   const player = new Player(
     {
       collision: physics.collision,
       updrafts: physics.updrafts,
       towables: physics.towables,
       origin,
-      catchAltitude: testChamber.catchAltitude,
+      catchAltitude: movementRange.catchAltitude,
       boundsMin: physics.boundsMin,
       boundsMax: physics.boundsMax,
     },

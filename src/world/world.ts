@@ -12,6 +12,36 @@ import type { Mover } from './movers';
 import type { BomberLine } from './bomberLine';
 import { CompoundCollider } from './platforms';
 import type { Collider, Platform } from './platforms';
+import { CellStreamer } from './superstructure/streamer';
+import { makeGenContext } from './superstructure/cellGen';
+import { superstructureKeepOuts } from './superstructure/keepOuts';
+import type { CapsuleContact, RayHit } from './collision';
+
+/** Several static colliders as one: capsules resolve against each, rays return the nearest hit. */
+export class UnionCollider implements Collider {
+  private readonly tmp: RayHit = { distance: 0, point: new Vector3(), normal: new Vector3() };
+  constructor(readonly parts: readonly Collider[]) {}
+
+  resolveCapsule(feet: Vector3, radius: number, height: number, minGroundNormalY: number, out: CapsuleContact): void {
+    for (const p of this.parts) p.resolveCapsule(feet, radius, height, minGroundNormalY, out);
+  }
+
+  raycast(origin: Vector3, direction: Vector3, maxDistance: number, out: RayHit): RayHit | null {
+    let best: RayHit | null = null;
+    let reach = maxDistance;
+    for (const p of this.parts) {
+      const hit = p.raycast(origin, direction, reach, this.tmp);
+      if (hit && hit.distance <= reach) {
+        reach = hit.distance;
+        out.distance = hit.distance;
+        out.point.copy(hit.point);
+        out.normal.copy(hit.normal);
+        best = out;
+      }
+    }
+    return best;
+  }
+}
 
 /**
  * One continuous structure (GDD 5): the districts loaded together, sharing one collision, one set of
@@ -22,16 +52,22 @@ export interface WorldDef {
   id: string;
   districts: DistrictDef[];
   spawn: { position: Vec3; yawDeg: number };
-  /** Falling below this absolute height triggers the soft catch (GDD 4). */
+  /** Falling below this absolute height triggers the soft catch (GDD 4). -Infinity: never (the deep draft catches instead). */
   catchAltitude: number;
+  /** M1.5 (D99): below this absolute height the deep draft lifts a falling wanderer back up. */
+  deepDraft?: number;
 }
 
 export interface World {
   def: WorldDef;
   districts: DistrictPhysics[];
   colliderAnchor: Object3D;
-  /** Static geometry only (the camera, chalk and aim use it). */
+  /** The districts' own static geometry (doors rebuild it). */
   collision: CollisionWorld;
+  /** All static geometry: the districts' plus the streamed superstructure's cells (the camera and avatar use it). */
+  statics: Collider;
+  /** M1.5: the streamed superstructure, when a district has one. */
+  superstructure: CellStreamer | null;
   /**
    * What the wanderer collides with: static geometry plus moving platforms (M4). It remembers the
    * platform last stood on, so `carry` can move the wanderer with it.
@@ -54,7 +90,7 @@ export interface World {
   fixedUpdate(dt: number): void;
 }
 
-export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng): World {
+export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng, seed = 'small-light'): World {
   const air = def.districts.flatMap((d) => d.air ?? []);
   const districts = def.districts.map((d) => buildDistrictPhysics(d, origin, rng.fork(`district:${d.id}`), air));
   const anchor = new Object3D();
@@ -69,6 +105,13 @@ export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng): Wor
   const collision = districts.length === 1 && closed.size === 0 ? districts[0]!.collision : new CollisionWorld(geometry(), anchor);
   // A single district keeps its own collision and anchor; otherwise the world's anchor is used.
   const colliderAnchor = collision === districts[0]?.collision ? districts[0].colliderAnchor : anchor;
+
+  // M1.5: the streamed superstructure fills a district that asks for one (D94).
+  const host = districts.find((d) => d.def.superstructure);
+  const superstructure = host
+    ? new CellStreamer(makeGenContext(seed, superstructureKeepOuts(host.def, host.expanded.solids)), origin)
+    : null;
+  const statics: Collider = superstructure ? new UnionCollider([collision, superstructure]) : collision;
 
   const trains = districts.flatMap((d) => d.trains);
   const platforms = districts.flatMap((d) => d.platforms);
@@ -86,7 +129,9 @@ export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng): Wor
     districts,
     colliderAnchor,
     collision,
-    collider: new CompoundCollider(collision, platforms, origin),
+    statics,
+    superstructure,
+    collider: new CompoundCollider(statics, platforms, origin),
     platforms,
     bomberLines,
     updrafts: new UpdraftField(
@@ -96,8 +141,9 @@ export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng): Wor
     trains,
     movers,
     towables: districts.flatMap((d) => d.towables),
-    boundsMin: min,
-    boundsMax: max,
+    // No floor, no ceiling, no walls: a superstructure world has no bounds (D99).
+    boundsMin: superstructure ? new Vector3(-Infinity, -Infinity, -Infinity) : min,
+    boundsMax: superstructure ? new Vector3(Infinity, Infinity, Infinity) : max,
     teleports: def.districts.flatMap((d) => d.teleports),
     closedDoors: closed,
     openDoor(id) {

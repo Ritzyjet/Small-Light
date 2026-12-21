@@ -279,6 +279,22 @@ export interface NodeDef {
    * up when it wakes. The column is solid; the rings are visual.
    */
   spine?: { height: number; width: number; rings: number; /** From the node's ground point to the column's base center. */ offset: Vec3 };
+  /** M1.5 (D101): strips of light converging on the node from all round, this many, this long (m). */
+  guides?: { count: number; length: number };
+}
+
+/**
+ * M1.5 (D94): a district with no floor and no ceiling, filled by the streamed superstructure.
+ * Everything hand-placed in the district (solids, updrafts, rails, movers, landmarks, nodes and
+ * these lines) is kept clear of the generated cells.
+ */
+export interface SuperstructureDef {
+  /** Flight lines through the generated cells, marked by rings; `clearance` is a 3D radius here. */
+  lines: FlightLineDef[];
+  /** Extra clear capsules: sightlines from the start to the first node, perches. */
+  clear?: Array<{ from: Vec3; to: Vec3; radius: number }>;
+  /** Below this absolute height the deep draft lifts a falling wanderer back up (D99). */
+  deepDraft: number;
 }
 
 /**
@@ -377,6 +393,10 @@ export interface LightingOverride {
   rimColor?: number;
   fogColor?: number;
   fogDensity?: number;
+  /** M1.5 (D98): height fog. The fog's color looking down and looking up, and how much they replace `fogColor` (0-1). */
+  fogBelowColor?: number;
+  fogAboveColor?: number;
+  heightFog?: number;
 }
 
 export interface TeleportDef {
@@ -455,6 +475,8 @@ export interface DistrictDef {
   bomberRows?: BomberRowsDef[];
   /** D1: the Dark Hull never wakes; its surfaces ignore the wake entirely (no wave edge passes through). */
   neverWakes?: boolean;
+  /** M1.5: the streamed superstructure fills this district (no floor, no ceiling). */
+  superstructure?: SuperstructureDef;
   teleports: TeleportDef[];
 }
 

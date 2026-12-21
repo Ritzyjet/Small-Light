@@ -36,6 +36,11 @@ import { NodeInteraction, WakeField } from './wake/wakeField';
 import { fillTestVolumes, updateWakeUniforms } from './wake/wakeMaterial';
 import { NodeVisuals } from './wake/nodeVisuals';
 import { WakeSounds } from './audio/wakeSounds';
+import { NodeHums } from './audio/nodeHum';
+import { SuperstructureVisuals } from './world/superstructure/visuals';
+import { applyWake } from './wake/wakeMaterial';
+import { HazeLayers } from './render/haze';
+import { DriftParticles } from './render/particles';
 
 const ACTIONS: Action[] = ['jump', 'grapple', 'stride', 'recover', 'interact'];
 
@@ -61,7 +66,7 @@ async function main(): Promise<void> {
   }
   renderer.setPixelRatio(pixelRatioFor(quality));
 
-  // World (D68): the Dark Hull and the Dormant Hall by default, or ?world=chamber for the M1 chamber.
+  // World (D68): the Dark Hull and the Dormant Hall by default, ?world=chamber for the M1.5 superstructure, ?world=range for the old box.
   const worldId = params.get('world') ?? DEFAULT_WORLD;
   const worldDef = worlds[worldId] ?? worlds[DEFAULT_WORLD]!;
   const districts = worldDef.districts;
@@ -71,7 +76,7 @@ async function main(): Promise<void> {
   const lighting = new WorldLighting(scene, fog);
   const rig = new CameraRig(container.clientWidth / Math.max(1, container.clientHeight));
   const origin = new FloatingOrigin(scene, tuning.origin.rebaseDistance, tuning.origin.snap);
-  const world = buildWorld(worldDef, origin, rng);
+  const world = buildWorld(worldDef, origin, rng, seed);
   scene.add(world.colliderAnchor);
 
   // The wake (GDD 7): saved nodes start awake with no wave.
@@ -83,6 +88,17 @@ async function main(): Promise<void> {
   wake.restore(save?.activatedNodes ?? [], simTime);
   const interaction = new NodeInteraction(wake);
   const visuals = world.districts.map((d, i) => buildDistrictVisuals(scene, d, origin, rng.fork(`visuals:${d.def.id}`), wake, i + 1, world.updrafts));
+  // M1.5: the streamed superstructure, its far silhouettes in haze, and drifting dust (D94-D100).
+  const hostIndex = districts.findIndex((d) => d.superstructure);
+  const superVisuals = world.superstructure
+    ? new SuperstructureVisuals(scene, world.superstructure, origin, {
+        palette: districts[hostIndex]!.palette,
+        applyWake: (m, l) => applyWake(m, { ...l, district: hostIndex + 1 }),
+        quality,
+      })
+    : null;
+  const haze = world.superstructure ? new HazeLayers(scene, rng.fork('haze'), origin) : null;
+  const particles = world.superstructure ? new DriftParticles(scene, rng.fork('particles'), origin, quality) : null;
   const nodeVisuals = new NodeVisuals(scene, wake, origin, (districts.find((d) => d.nodes?.length) ?? districts[0]!).palette);
 
   // The child's trail (GDD 10) and small doors (GDD 6). Doors that were opened stay open.
@@ -119,6 +135,7 @@ async function main(): Promise<void> {
       towables: world.towables,
       origin,
       catchAltitude: worldDef.catchAltitude,
+      deepDraft: worldDef.deepDraft,
       boundsMin: world.boundsMin,
       boundsMax: world.boundsMax,
     },
@@ -127,9 +144,12 @@ async function main(): Promise<void> {
   );
   rig.yaw = spawnYaw;
   rig.pitch = -0.2;
-  const playerCamera = new PlayerCamera(rig, world.collision);
+  const playerCamera = new PlayerCamera(rig, world.statics);
   playerCamera.reduceMotion = settings.reduceMotion;
-  const avatar = new Avatar(scene, world.collision);
+  const avatar = new Avatar(scene, world.statics);
+  // The first frame shows the whole superstructure in range, and collision is ready under the feet.
+  world.superstructure?.update(player.position, Infinity);
+  superVisuals?.prime(player.position);
   const gust = new Gust(scene, rng.fork('gust'));
   const fade = new ScreenFade();
   player.onCatchTeleport = (p) => gust.trigger(p);
@@ -182,6 +202,8 @@ async function main(): Promise<void> {
     quality = preset;
     renderer.setPixelRatio(pixelRatioFor(preset));
     post.setQuality(preset);
+    superVisuals?.setQuality(preset);
+    particles?.setQuality(preset);
     resize();
     settings.quality = preset;
     writeSettings(settings);
@@ -268,6 +290,7 @@ async function main(): Promise<void> {
   let wind: Wind | null = null;
   let rope: RopeSounds | null = null;
   let wakeSounds: WakeSounds | null = null;
+  let hums: NodeHums | null = null;
   wake.events = {
     // The swell builds for as long as the wave travels to its radius.
     onActivate: (n) => wakeSounds?.wake(n.wakeRadius / tuning.activation.waveSpeed),
@@ -346,6 +369,8 @@ async function main(): Promise<void> {
       simTime += dt;
       world.fixedUpdate(dt);
       origin.rebaseDistance = tuning.origin.rebaseDistance;
+      // Collision is built ahead around the wanderer, even under the free camera, which never collides (M1.5).
+      world.superstructure?.update(player.position);
       if (freeCamera) {
         fly.fixedUpdate(dt);
         origin.update(fly.position);
@@ -383,6 +408,11 @@ async function main(): Promise<void> {
       updateWakeUniforms(wake, simTime, origin.offset);
       if (wakeDebug.testVolumes) fillTestVolumes(rig.camera.position, Infinity);
       nodeVisuals.update(dt, time, interaction);
+      superVisuals?.update(rig.camera.position);
+      haze?.update(rig.camera.position);
+      particles?.update(rig.camera.position, time, freeCamera ? 0 : player.draftLift, dt);
+      const sh = tuning.wake.shaft;
+      hums?.update(cameraAbs, rig.yaw, wake.activated, 0.5 + 0.5 * Math.sin((time * Math.PI * 2) / sh.breathPeriod));
       wakeSounds?.hum(interaction.charge);
       for (const v of visuals) v.update(dt, time, candidate?.id ?? null);
       for (const v of doorVisuals) v.update();
@@ -423,7 +453,10 @@ async function main(): Promise<void> {
           `state  ${freeCamera ? 'free camera' : player.displayState}${player.skidTimer > 0 ? ' (skid)' : ''}  air ${player.air.toFixed(1)} m/s`,
           `glide  pitch ${(MathUtils.radToDeg(player.glidePitch)).toFixed(1)}°  bank ${(MathUtils.radToDeg(player.bank)).toFixed(0)}°  fov ${rig.camera.fov.toFixed(1)}`,
           `tow    ${player.tow ? `${player.tow.target.id} ${player.tow.time.toFixed(1)} s` : candidate ? `candidate ${candidate.id}` : '-'}  release ${player.lastReleaseSpeed.toFixed(1)} m/s`,
-          `catch  ${player.catchCount}  safe ${player.lastSafe.toArray().map((v) => v.toFixed(0)).join(', ')}`,
+          `catch  ${player.catchCount}  safe ${player.lastSafe.toArray().map((v) => v.toFixed(0)).join(', ')}${player.drafting ? `  deep draft ${player.draftLift.toFixed(0)} m/s` : ''}`,
+          ...(world.superstructure && superVisuals
+            ? [`cells  ${superVisuals.cellCount} drawn  ${superVisuals.instanceCount} instances  ${world.superstructure.collisionCells} colliding  ${world.superstructure.content.size} cached`]
+            : []),
           `wake   ${wake.activated.size}/${wake.nodes.length} nodes  volumes ${wake.uploaded.length}/${wake.volumes.length}${wakeDebug.testVolumes ? ' (test: all slots)' : ''}  hold ${interaction.target ? `${interaction.target.id} ${(interaction.charge * 100).toFixed(0)}%` : '-'}  cpu ${wake.lastUpdateMs.toFixed(3)} ms`,
         ],
       });
@@ -440,6 +473,7 @@ async function main(): Promise<void> {
   wind = new Wind(settings.masterVolume);
   rope = new RopeSounds(wind.context, wind.output);
   wakeSounds = new WakeSounds(wind.context, wind.output);
+  hums = new NodeHums(wind.context, wind.output, wake.nodes);
   if (debug) Object.assign((window as unknown as { __sl: object }).__sl, { wind, pauseMenu, setPaused });
   started = true;
   input.requestPointerLock();
