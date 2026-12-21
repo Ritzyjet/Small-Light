@@ -7,7 +7,7 @@ import type { Action } from './core/input';
 import { Loop } from './core/loop';
 import { Rng, seedFromSearch } from './core/rng';
 import { clearSave, loadSave, loadSettings, writeSave, writeSettings } from './core/save';
-import { testChamber } from './data/districts/testChamber';
+import { DEFAULT_WORLD, worlds } from './data/worlds';
 import { FlyCam } from './debug/flyCam';
 import type { StatsOverlay } from './debug/stats';
 import { Avatar } from './player/avatar';
@@ -25,8 +25,12 @@ import type { QualityPreset } from './tuning';
 import { tuning } from './tuning';
 import { showFatal, showTitle } from './ui/title';
 import { PauseMenu } from './ui/pauseMenu';
-import { buildDistrictPhysics } from './world/districtPhysics';
 import { buildDistrictVisuals } from './world/districtVisuals';
+import { buildWorld, districtAt } from './world/world';
+import { Doors, buildDoorVisuals } from './world/doors';
+import { buildChalkVisuals } from './trail/chalk';
+import { buildLeftThings } from './trail/leftThings';
+import type { LightingZone } from './render/lighting';
 import { NodeInteraction, WakeField } from './wake/wakeField';
 import { fillTestVolumes, updateWakeUniforms } from './wake/wakeMaterial';
 import { NodeVisuals } from './wake/nodeVisuals';
@@ -56,59 +60,91 @@ async function main(): Promise<void> {
   }
   renderer.setPixelRatio(pixelRatioFor(quality));
 
-  // World.
-  const district = testChamber;
+  // World (D68): the Dark Hull and the Dormant Hall by default, or ?world=chamber for the M1 chamber.
+  const worldId = params.get('world') ?? DEFAULT_WORLD;
+  const worldDef = worlds[worldId] ?? worlds[DEFAULT_WORLD]!;
+  const districts = worldDef.districts;
   const rng = new Rng(seed);
   const scene = new Scene();
   const fog = applyFog(scene);
   const lighting = new WorldLighting(scene, fog);
   const rig = new CameraRig(container.clientWidth / Math.max(1, container.clientHeight));
   const origin = new FloatingOrigin(scene, tuning.origin.rebaseDistance, tuning.origin.snap);
-  const physics = buildDistrictPhysics(district, origin, rng.fork(`district:${district.id}`));
-  scene.add(physics.colliderAnchor);
+  const world = buildWorld(worldDef, origin, rng);
+  scene.add(world.colliderAnchor);
 
   // The wake (GDD 7): saved nodes start awake with no wave.
-  const save = loadSave(seed);
-  const wake = new WakeField(district);
+  const save = loadSave(seed, undefined, worldDef.id);
+  const wake = new WakeField({ nodes: districts.flatMap((d) => d.nodes ?? []) });
   let simTime = 0;
   wake.restore(save?.activatedNodes ?? [], simTime);
   const interaction = new NodeInteraction(wake);
-  const visuals = buildDistrictVisuals(scene, physics, origin, rng.fork(`visuals:${district.id}`), wake);
-  const nodeVisuals = new NodeVisuals(scene, wake, origin, district.palette);
+  const visuals = world.districts.map((d) => buildDistrictVisuals(scene, d, origin, rng.fork(`visuals:${d.def.id}`), wake));
+  const nodeVisuals = new NodeVisuals(scene, wake, origin, (districts.find((d) => d.nodes?.length) ?? districts[0]!).palette);
+
+  // The child's trail (GDD 10) and small doors (GDD 6). Doors that were opened stay open.
+  for (const d of districts) {
+    if (d.trail) buildChalkVisuals(scene, d.trail, world.collision, origin, `${seed}:${d.id}`);
+    if (d.leftThings) buildLeftThings(scene, d.leftThings, origin);
+  }
+  const doors = new Doors(
+    districts.flatMap((d) => d.doors ?? []),
+    (id) => world.openDoor(id),
+    save?.openedDoors ?? [],
+  );
+  const doorVisuals = districts.filter((d) => d.doors?.length).map((d) => buildDoorVisuals(scene, doors, d.doors!, origin, d.palette));
+  /** Lighting zones (M3): the mood of the district the camera is in, and how far it has woken. */
+  const zone: LightingZone = { wake: 0 };
+  const zoneFor = (abs: Vector3): LightingZone | null => {
+    const d = districtAt(districts, abs);
+    if (!d || !d.lighting) return null;
+    zone.dormant = d.lighting;
+    zone.awake = d.lightingAwake;
+    zone.wake = Math.max(0, ...(d.nodes ?? []).map((n) => wake.nodeProgress(n.id, simTime)));
+    return zone;
+  };
   const post = new PostChain(renderer, scene, rig.camera, quality);
   const input = new Input(renderer.domElement);
 
   // Player, restored to the last safe ground if there is a save.
-  const spawnYaw = MathUtils.degToRad(district.spawn.yawDeg);
-  const start = save?.lastSafe ? new Vector3(...save.lastSafe) : new Vector3(...district.spawn.position);
+  const spawnYaw = MathUtils.degToRad(worldDef.spawn.yawDeg);
+  const start = save?.lastSafe ? new Vector3(...save.lastSafe) : new Vector3(...worldDef.spawn.position);
   const player = new Player(
     {
-      collision: physics.collision,
-      updrafts: physics.updrafts,
-      towables: physics.towables,
+      collision: world.collision,
+      updrafts: world.updrafts,
+      towables: world.towables,
       origin,
-      catchAltitude: district.catchAltitude,
-      boundsMin: physics.boundsMin,
-      boundsMax: physics.boundsMax,
+      catchAltitude: worldDef.catchAltitude,
+      boundsMin: world.boundsMin,
+      boundsMax: world.boundsMax,
     },
     start,
     spawnYaw,
   );
   rig.yaw = spawnYaw;
   rig.pitch = -0.2;
-  const playerCamera = new PlayerCamera(rig, physics.collision);
+  const playerCamera = new PlayerCamera(rig, world.collision);
   playerCamera.reduceMotion = settings.reduceMotion;
-  const avatar = new Avatar(scene, physics.collision);
+  const avatar = new Avatar(scene, world.collision);
   const gust = new Gust(scene, rng.fork('gust'));
   const fade = new ScreenFade();
   player.onCatchTeleport = (p) => gust.trigger(p);
 
   /** Saves woken nodes and the last safe ground (GDD 7). */
   const writeNow = () =>
-    writeSave({ version: 1, seed, activatedNodes: [...wake.activated], lastSafe: player.lastSafe.toArray() as [number, number, number] });
+    writeSave({
+      version: 1,
+      seed,
+      world: worldDef.id,
+      activatedNodes: [...wake.activated],
+      openedDoors: doors.opened,
+      lastSafe: player.lastSafe.toArray() as [number, number, number],
+    });
   /** Debug: fill every wake volume slot, to measure the shader's cost (M2 acceptance). */
   const wakeDebug = { testVolumes: false };
   const cameraAbs = new Vector3();
+  const zoneProbe = new Vector3();
 
   // Debug free camera (F with ?debug).
   const fly = new FlyCam(rig, input, player.position.clone().add(new Vector3(0, 3, 6)));
@@ -168,7 +204,7 @@ async function main(): Promise<void> {
       fog,
       quality,
       seed,
-      teleports: district.teleports,
+      teleports: world.teleports,
       teleport: (abs, yaw, glide) => {
         if (freeCamera) fly.teleport(origin.toLocal(abs));
         else if (glide) player.startGlide(abs, tuning.glide.cruiseSpeed, yaw);
@@ -177,7 +213,7 @@ async function main(): Promise<void> {
         origin.update(freeCamera ? fly.position : player.position);
       },
       besideTrain: () => {
-        const car = physics.trains[0]?.cars[1];
+        const car = world.trains[0]?.cars[1];
         if (!car) return;
         const p = car.getPoint(new Vector3()).add(origin.offset);
         const v = car.getVelocity(new Vector3());
@@ -186,13 +222,13 @@ async function main(): Promise<void> {
         origin.update(player.position);
       },
       launchGlide: () => {
-        player.startGlide(new Vector3(0, district.spawn.position[1] - 10, -110), tuning.glide.cruiseSpeed, 0);
+        player.startGlide(new Vector3(worldDef.spawn.position[0], worldDef.spawn.position[1] + 40, worldDef.spawn.position[2] - 110), tuning.glide.cruiseSpeed, 0);
         origin.update(player.position);
       },
       triggerCatch: () => player.startCatch(),
       stumble: () => player.stumble(player.position.clone().add(new Vector3(0, 0, -5).applyAxisAngle(new Vector3(0, 1, 0), player.heading))),
-      updrafts: physics.updrafts,
-      trains: physics.trains,
+      updrafts: world.updrafts,
+      trains: world.trains,
       camera: playerCamera,
       freeCamera: { get: () => freeCamera, set: setFreeCamera },
       rebuildPost: () => post.rebuild(),
@@ -218,7 +254,7 @@ async function main(): Promise<void> {
       if (e.code === 'KeyF' && !e.repeat) setFreeCamera(!freeCamera);
     });
     Object.assign(window, {
-      __sl: { scene, renderer, rig, origin, player, physics, playerCamera, input, stats, tuning, view, fly, setFreeCamera, wake, interaction, wakeDebug, simTime: () => simTime, writeNow },
+      __sl: { scene, renderer, rig, origin, player, world, doors, playerCamera, input, stats, tuning, view, fly, setFreeCamera, wake, interaction, wakeDebug, simTime: () => simTime, writeNow },
     });
   }
 
@@ -262,7 +298,7 @@ async function main(): Promise<void> {
         else writeSettings(settings);
       },
       onRestart: () => {
-        clearSave(seed);
+        clearSave(seed, undefined, worldDef.id);
         location.reload();
       },
     },
@@ -305,7 +341,7 @@ async function main(): Promise<void> {
     fixedUpdate(dt) {
       if (paused) return;
       simTime += dt;
-      physics.fixedUpdate(dt);
+      world.fixedUpdate(dt);
       origin.rebaseDistance = tuning.origin.rebaseDistance;
       if (freeCamera) {
         fly.fixedUpdate(dt);
@@ -314,6 +350,9 @@ async function main(): Promise<void> {
       }
       player.fixedUpdate(dt, input, view);
       origin.update(player.position);
+      // Small doors grind open as the wanderer nears (D69); saved once passable.
+      if (doors.fixedUpdate(dt, cameraAbs.copy(player.position).add(origin.offset))) writeNow();
+      if (doors.started) wakeSounds?.door(tuning.doors.openTime);
       // Hold Interact beside a dormant node (GDD 7). Saved at once (step 4).
       const woke = interaction.update(dt, simTime, cameraAbs.copy(player.position).add(origin.offset), player.state === 'grounded', input.isDown('interact'));
       if (woke) writeNow();
@@ -339,11 +378,15 @@ async function main(): Promise<void> {
       if (wakeDebug.testVolumes) fillTestVolumes(rig.camera.position, Infinity);
       nodeVisuals.update(dt, time, interaction);
       wakeSounds?.hum(interaction.charge);
-      visuals.update(dt, time, candidate?.id ?? null);
+      for (const v of visuals) v.update(dt, time, candidate?.id ?? null);
+      for (const v of doorVisuals) v.update();
       avatar.update(dt, player, interp, player.ropeEnd(ropeTarget));
       gust.update(dt);
       fade.set(player.catchFade);
-      lighting.update(freeCamera ? null : interp);
+      // The mood follows the wanderer, not the camera: on the ledge outside the small door the camera
+      // is still in the doorway, and the Hull's murk would hide the Hall (the reveal).
+      const moodAt = freeCamera ? cameraAbs : zoneProbe.copy(interp).add(origin.offset);
+      lighting.update(freeCamera ? null : interp, zoneFor(moodAt), dt);
       streaks.update(dt, rig.camera, freeCamera ? 0 : player.rushSpeed, !playerCamera.reduceMotion && player.airborne);
       wind?.update(dt, freeCamera ? 0 : player.rushSpeed, player.verticalSpeed, !freeCamera && player.airborne);
       if (rope) {

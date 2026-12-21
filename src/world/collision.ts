@@ -47,7 +47,7 @@ export interface RayHit {
 }
 
 export class CollisionWorld {
-  readonly bvh: MeshBVH;
+  bvh: MeshBVH;
   private readonly segment = new Line3();
   private readonly box = new Box3();
   private readonly triPoint = new Vector3();
@@ -60,6 +60,12 @@ export class CollisionWorld {
     geometry: BufferGeometry,
     private readonly anchor: Object3D,
   ) {
+    this.bvh = new MeshBVH(geometry);
+  }
+
+  /** Replaces the collision geometry (M3: a door panel stops blocking once it is open). */
+  setGeometry(geometry: BufferGeometry): void {
+    this.bvh.geometry.dispose();
     this.bvh = new MeshBVH(geometry);
   }
 

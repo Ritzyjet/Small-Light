@@ -16,6 +16,8 @@ export interface SolidDef {
   /** Euler rotation in degrees (XYZ order). */
   rotationDeg?: Vec3;
   material: SolidMaterial;
+  /** M3: never carved by air boxes (stairs, furniture and machinery standing inside a room). */
+  keep?: boolean;
 }
 
 /** Repeated ribs along the inside of a wall: huge repeated forms that make distance readable (GDD 5). */
@@ -199,6 +201,109 @@ export interface NodeDef {
   position: Vec3;
   wakeRadius: number;
   echoes: EchoDef[];
+  /**
+   * D1b's lamp-spine beacon: a tall column of lamp rings above the node that light from the bottom
+   * up when it wakes. The column is solid; the rings are visual.
+   */
+  spine?: { height: number; width: number; rings: number; /** From the node's ground point to the column's base center. */ offset: Vec3 };
+}
+
+/**
+ * Interior spaces as boxes of air (M3, the Dark Hull): walls, floors and ceilings are generated
+ * around each box, with openings wherever another air box crosses its boundary. Corridors,
+ * rooms, doorways and shafts are all air boxes. Axis-aligned.
+ */
+export interface AirBoxDef {
+  min: Vec3;
+  max: Vec3;
+  /** Material of the generated shell. */
+  material?: SolidMaterial;
+  /** Leave this face open (no shell): e.g. a ledge opening onto a cavern. */
+  open?: Array<'x-' | 'x+' | 'y-' | 'y+' | 'z-' | 'z+'>;
+}
+
+/**
+ * A small door (GDD 6, D1: 1.0 × 1.8 m) that slides open when the wanderer comes near. Its panel
+ * blocks until it is mostly open; once open it stays open (saved).
+ */
+export interface DoorDef {
+  id: string;
+  /** Center of the doorway opening. */
+  center: Vec3;
+  /** Opening width and height, and the panel's thickness. */
+  width: number;
+  height: number;
+  thickness: number;
+  /** Axis the doorway faces through. */
+  axis: 'x' | 'z';
+  /** The panel slides this way along the wall (+1 or -1). */
+  slide: 1 | -1;
+  /** The span of the wall around the opening, along `axis` (absolute): its glowing frame runs through it. */
+  wall: [number, number];
+}
+
+/** What a chalk mark shows (GDD 10). No letters or words. */
+export type ChalkKind = 'arrow' | 'sun' | 'figure' | 'pair' | 'sail' | 'bird' | 'flower' | 'gapArrow' | 'house' | 'tally';
+
+/**
+ * A chalk mark. It is placed near a surface and snaps onto the first surface found along
+ * `facing` reversed (a wall it faces out of, or the floor for 'floor').
+ */
+export interface ChalkMarkDef {
+  kind: ChalkKind;
+  /** Approximate position; the mark snaps onto the surface behind it. */
+  position: Vec3;
+  /** The direction the mark faces (out of its surface). 'floor' lies flat, facing up. */
+  facing: 'x+' | 'x-' | 'z+' | 'z-' | 'floor';
+  /** Height of the drawing (m). Children draw big. */
+  size: number;
+  /** Arrows: the absolute point they point toward (projected into the mark's plane). */
+  pointTo?: Vec3;
+  /** Marks at branching points must point the way (GDD 10); tests check these. */
+  branch?: boolean;
+}
+
+/**
+ * The child's chalk trail (GDD 10): the route (a polyline through the district) and its marks.
+ * Maturity comes from distance along the whole-game trail (D15): `startDistance` is where this
+ * district's route begins on it.
+ */
+export interface TrailDef {
+  startDistance: number;
+  route: Vec3[];
+  marks: ChalkMarkDef[];
+}
+
+/** Objects the child left behind (GDD 10). Built from primitives; human-made, warm. */
+export type LeftThingKind = 'mitten' | 'ball' | 'boot' | 'cup' | 'bird' | 'lantern' | 'blanket' | 'chalkStub' | 'ribbon';
+
+export interface LeftThingDef {
+  kind: LeftThingKind;
+  /** Where it rests (on the floor, or a ledge). */
+  position: Vec3;
+  yawDeg: number;
+  /** D16: the object the adult still carries at the end. */
+  keepsake?: boolean;
+  /** Part of a camp (GDD 10): several things together, outside the one-every-40–120 m spacing. */
+  camp?: boolean;
+}
+
+/**
+ * Per-district lighting (M3): the dormant mood of a space. While the camera is inside a district's
+ * `bounds`, these values replace `tuning.lighting` (blended over `tuning.lightingZones.blendTime`).
+ */
+export interface LightingOverride {
+  ambientIntensity?: number;
+  ambientColor?: number;
+  hemisphereIntensity?: number;
+  skyColor?: number;
+  groundColor?: number;
+  keyIntensity?: number;
+  keyColor?: number;
+  rimStrength?: number;
+  rimColor?: number;
+  fogColor?: number;
+  fogDensity?: number;
 }
 
 export interface TeleportDef {
@@ -262,6 +367,18 @@ export interface DistrictDef {
   landmarks: LandmarkDef[];
   /** Activation nodes (GDD 7). */
   nodes?: NodeDef[];
+  /** Interior air boxes: their shells are generated (M3). */
+  air?: AirBoxDef[];
+  doors?: DoorDef[];
+  trail?: TrailDef;
+  leftThings?: LeftThingDef[];
+  /** Strips that are dark while dormant and light once woken (GDD 6: exits visible as lit paths). */
+  litPaths?: Array<{ center: Vec3; size: Vec3 }>;
+  lighting?: LightingOverride;
+  /** The mood once the district's nodes have woken, blended in as their waves cross it. */
+  lightingAwake?: LightingOverride;
+  /** D1: the Dark Hull never wakes; its surfaces ignore the wake entirely (no wave edge passes through). */
+  neverWakes?: boolean;
   teleports: TeleportDef[];
 }
 

@@ -38,6 +38,6 @@ Third-person exploration game for desktop web (Vite + TypeScript + Three.js). A 
 
 ## Commands
 
-- `npm run dev`: dev server (add `?debug` for the debug panel)
+- `npm run dev`: dev server (add `?debug` for the debug panel); the game starts in the Dark Hull, `?world=chamber` loads the movement test chamber
 - `npm test`: Vitest (movement acceptance tests run headless on the real chamber collision)
 - `npm run typecheck`

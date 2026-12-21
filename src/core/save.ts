@@ -11,6 +11,10 @@ export interface SaveData {
   /** Saves are per seed: a different seed is a different world. */
   seed: string;
   activatedNodes: string[];
+  /** M3: small doors that have been opened (they stay open). */
+  openedDoors?: string[];
+  /** M3: which world this save belongs to (D68); a save from another world is ignored. Default 'well'. */
+  world?: string;
   /** Absolute world position of the last safe ground, or null before the first. */
   lastSafe: [number, number, number] | null;
 }
@@ -43,7 +47,9 @@ function defaultStorage(): StorageLike | null {
   }
 }
 
-const saveKey = (seed: string) => `small-light:save:v1:${seed}`;
+const DEFAULT_WORLD = 'well';
+/** One save per world and seed. The well keeps the original key. */
+const saveKey = (seed: string, world = DEFAULT_WORLD) => (world === DEFAULT_WORLD ? `small-light:save:v1:${seed}` : `small-light:save:v1:${world}:${seed}`);
 const SETTINGS_KEY = 'small-light:settings:v1';
 
 function readJson(storage: StorageLike | null, key: string): unknown {
@@ -67,28 +73,32 @@ function writeJson(storage: StorageLike | null, key: string, value: unknown): bo
 }
 
 export function emptySave(seed: string): SaveData {
-  return { version: 1, seed, activatedNodes: [], lastSafe: null };
+  return { version: 1, seed, world: DEFAULT_WORLD, activatedNodes: [], openedDoors: [], lastSafe: null };
 }
 
-export function loadSave(seed: string, storage: StorageLike | null = defaultStorage()): SaveData | null {
-  const data = readJson(storage, saveKey(seed));
+export function loadSave(seed: string, storage: StorageLike | null = defaultStorage(), world = DEFAULT_WORLD): SaveData | null {
+  const data = readJson(storage, saveKey(seed, world));
   if (!isRecord(data) || data.version !== 1 || data.seed !== seed) return null;
+  // Saves from before M3 have no world: they were made in the test chamber.
+  if ((typeof data.world === 'string' ? data.world : 'chamber') !== world) return null;
+  const doors = Array.isArray(data.openedDoors) ? data.openedDoors.filter((n): n is string => typeof n === 'string') : [];
   const nodes = Array.isArray(data.activatedNodes) ? data.activatedNodes.filter((n): n is string => typeof n === 'string') : [];
   const ls = data.lastSafe;
   const lastSafe =
     Array.isArray(ls) && ls.length === 3 && ls.every((v) => typeof v === 'number' && Number.isFinite(v))
       ? (ls as [number, number, number])
       : null;
-  return { version: 1, seed, activatedNodes: nodes, lastSafe };
+  return { version: 1, seed, world, activatedNodes: nodes, openedDoors: doors, lastSafe };
 }
 
 export function writeSave(data: SaveData, storage: StorageLike | null = defaultStorage()): boolean {
-  return writeJson(storage, saveKey(data.seed), data);
+  const world = data.world ?? DEFAULT_WORLD;
+  return writeJson(storage, saveKey(data.seed, world), { ...data, world });
 }
 
-export function clearSave(seed: string, storage: StorageLike | null = defaultStorage()): void {
+export function clearSave(seed: string, storage: StorageLike | null = defaultStorage(), world = DEFAULT_WORLD): void {
   try {
-    storage?.removeItem(saveKey(seed));
+    storage?.removeItem(saveKey(seed, world));
   } catch {
     // Nothing to do: storage unavailable.
   }

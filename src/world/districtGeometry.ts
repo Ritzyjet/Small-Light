@@ -3,9 +3,10 @@ import type { BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Rng } from '../core/rng';
 import { tuning } from '../tuning';
-import type { DistrictDef, SolidDef, SolidMaterial, Vec3 } from './district';
+import type { AirBoxDef, DistrictDef, DoorDef, NodeDef, SolidDef, SolidMaterial, Vec3 } from './district';
 import { RailLoop } from './train';
 import { basisToDeg, generateObstacles, lineDistance, railDistance, updraftDistance } from './obstacles';
+import { carveInteriors } from './interiors';
 
 /**
  * Turns district data into the full list of static solids (authored solids plus seeded ribs,
@@ -24,10 +25,23 @@ export interface ExpandedDistrict {
   bands: Band[];
   /** Rail beam segments (visual only: the train passes through the player, see DECISIONS). */
   beams: SolidDef[];
+  /** M3: closed door panels, by door id. They collide until opened (not part of `solids`). */
+  doorPanels: Map<string, SolidDef>;
 }
 
-export function expandDistrict(def: DistrictDef, rng: Rng): ExpandedDistrict {
-  const solids: SolidDef[] = [...def.solids];
+/** The panel of a small door, closed, filling its doorway. */
+export function doorPanel(d: DoorDef): SolidDef {
+  const size: Vec3 = d.axis === 'z' ? [d.width, d.height, d.thickness] : [d.thickness, d.height, d.width];
+  return { center: [...d.center], size, material: 'metal' };
+}
+
+/**
+ * `worldAir`: air boxes of every district loaded with this one (M3), so a corridor in one district
+ * can cut through a wall in another.
+ */
+export function expandDistrict(def: DistrictDef, rng: Rng, worldAir: readonly AirBoxDef[] = def.air ?? []): ExpandedDistrict {
+  // M3: interiors first: shells around air boxes, and air carved out of the authored solids.
+  const solids: SolidDef[] = carveInteriors(def.solids, def.air ?? [], tuning.interiors.wallThickness, worldAir);
   const bands: Band[] = [];
   const beams: SolidDef[] = [];
 
@@ -90,6 +104,11 @@ export function expandDistrict(def: DistrictDef, rng: Rng): ExpandedDistrict {
   const ped = tuning.wake.pedestalSize;
   for (const n of nodes) {
     solids.push({ center: [n.position[0], n.position[1] + ped[1] / 2, n.position[2]], size: [ped[0], ped[1], ped[2]], material: 'metal' });
+    // D1b's lamp-spine: a tall column beside the node (its lamp rings are visual).
+    if (n.spine) {
+      const c = spineCenter(n);
+      solids.push({ center: [c[0], c[1] + n.spine.height / 2, c[2]], size: [n.spine.width, n.spine.height, n.spine.width], material: 'dark' });
+    }
   }
   if (def.obstacles) {
     const keepClear = [...(def.obstacles.keepClear ?? []), ...nodes.map((n): [number, number, number] => [n.position[0], n.position[2], tuning.chamber.nodeClearance])];
@@ -129,7 +148,14 @@ export function expandDistrict(def: DistrictDef, rng: Rng): ExpandedDistrict {
     }
   });
 
-  return { solids, bands, beams };
+  const doorPanels = new Map((def.doors ?? []).map((d) => [d.id, doorPanel(d)]));
+  return { solids, bands, beams, doorPanels };
+}
+
+/** Ground center of a node's lamp spine. */
+export function spineCenter(n: NodeDef): Vec3 {
+  const o = n.spine?.offset ?? [0, 0, 0];
+  return [n.position[0] + o[0], n.position[1] + o[1], n.position[2] + o[2]];
 }
 
 const tmpMatrix = new Matrix4();

@@ -350,7 +350,10 @@ describe('persistence', () => {
     const storage = new MemoryStorage();
     storage.setItem('small-light:save:v1:small-light', '{not json');
     expect(loadSave('small-light', storage)).toBeNull();
-    storage.setItem('small-light:save:v1:small-light', JSON.stringify({ version: 1, seed: 'small-light', activatedNodes: ['node-cliff', 7, 'gone'], lastSafe: null }));
+    // A save from before M3 has no world: it belongs to the test chamber, not the well (D68).
+    storage.setItem('small-light:save:v1:small-light', JSON.stringify({ version: 1, seed: 'small-light', activatedNodes: ['node-cliff'], lastSafe: [0, 999, 0] }));
+    expect(loadSave('small-light', storage)).toBeNull();
+    storage.setItem('small-light:save:v1:small-light', JSON.stringify({ version: 1, seed: 'small-light', world: 'well', activatedNodes: ['node-cliff', 7, 'gone'], lastSafe: null }));
     const save = loadSave('small-light', storage)!;
     const field = new WakeField(testChamber);
     field.restore(save.activatedNodes, 0);

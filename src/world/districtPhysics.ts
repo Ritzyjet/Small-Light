@@ -2,7 +2,7 @@ import { Object3D, Vector3 } from 'three';
 import type { FloatingOrigin } from '../core/floatingOrigin';
 import type { Rng } from '../core/rng';
 import { CollisionWorld } from './collision';
-import type { DistrictDef } from './district';
+import type { AirBoxDef, DistrictDef } from './district';
 import { colliderGeometry, expandDistrict } from './districtGeometry';
 import type { ExpandedDistrict } from './districtGeometry';
 import { RailLoop, Train } from './train';
@@ -30,12 +30,12 @@ export interface DistrictPhysics {
   fixedUpdate(dt: number): void;
 }
 
-export function buildDistrictPhysics(def: DistrictDef, origin: FloatingOrigin, rng: Rng): DistrictPhysics {
-  const expanded = expandDistrict(def, rng);
+export function buildDistrictPhysics(def: DistrictDef, origin: FloatingOrigin, rng: Rng, worldAir?: readonly AirBoxDef[]): DistrictPhysics {
+  const expanded = expandDistrict(def, rng, worldAir);
   const anchor = new Object3D();
   anchor.name = `${def.id}:collider-anchor`;
   origin.toLocal(new Vector3(0, 0, 0), anchor.position);
-  const collision = new CollisionWorld(colliderGeometry(expanded.solids), anchor);
+  const collision = new CollisionWorld(colliderGeometry([...expanded.solids, ...expanded.doorPanels.values()]), anchor);
   const updrafts = new UpdraftField(def.updrafts, origin);
   const trains: Train[] = [];
   for (const rail of def.rails) {

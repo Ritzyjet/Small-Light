@@ -27,10 +27,10 @@ import type { FloatingOrigin } from '../core/floatingOrigin';
 import type { Rng } from '../core/rng';
 import { tuning } from '../tuning';
 import type { SolidMaterial } from './district';
-import { boundRadius, renderGeometries, solidGeometry, tagWakeGroup } from './districtGeometry';
+import { boundRadius, renderGeometries, solidGeometry, spineCenter, tagWakeGroup } from './districtGeometry';
 import type { DistrictPhysics } from './districtPhysics';
 import { applyRim } from '../render/lighting';
-import { applyWake } from '../wake/wakeMaterial';
+import { applyWake as wakePatch } from '../wake/wakeMaterial';
 import type { WakeField } from '../wake/wakeField';
 
 /**
@@ -52,6 +52,8 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
   const groupOf = (b: { center: [number, number, number]; size: [number, number, number] }) => wake.groupForProp(new Vector3(...b.center), boundRadius(b));
   /** Wake look for a lit surface: dormant palette color, awake palette color (GDD 7, 9). */
   const look = (dormant: number, woke: number) => ({ dormant: new Color(dormant), awake: new Color(woke) });
+  /** D1: a district that never wakes keeps its dormant color and skips the wake shader entirely. */
+  const applyWake: typeof wakePatch = def.neverWakes ? (m, l) => (m.color.copy(l.dormant), m) : wakePatch;
 
   // Solids, merged per material, with the fresnel rim so big forms read (lights: WorldLighting).
   // The material color is white: the wake patch tints it dormant or awake.
@@ -75,7 +77,7 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
   }
 
   // Rail beam (visual only).
-  const beamGeometry = mergeGeometries(physics.expanded.beams.map((b) => solidGeometry(b)), false);
+  const beamGeometry = physics.expanded.beams.length ? mergeGeometries(physics.expanded.beams.map((b) => solidGeometry(b)), false) : null;
   if (beamGeometry) {
     const beam = new Mesh(beamGeometry, materials.metal);
     beam.position.copy(zero);
@@ -107,6 +109,42 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
       bands.position.copy(zero);
       scene.add(bands);
     }
+  }
+
+  // GDD 6: exits shown as lit paths. Dark while dormant, the awake glow once the wave has passed.
+  const paths = def.litPaths ?? [];
+  if (paths.length > 0) {
+    const pathGeometry = mergeGeometries(paths.map((b) => tagWakeGroup(solidGeometry(b), groupOf(b))), false);
+    if (pathGeometry) {
+      const lit = new Mesh(pathGeometry, glowLook(new Color(...tuning.litPaths.dormant), awakeGlow.clone().multiplyScalar(tuning.litPaths.awake)));
+      lit.position.copy(zero);
+      lit.name = `${def.id}:lit-paths`;
+      scene.add(lit);
+    }
+  }
+
+  // D1b's lamp-spine: rings of lamps up the column. The node's wave is a sphere, so they light
+  // from the bottom up as it climbs.
+  const ringParts: BufferGeometry[] = [];
+  for (const n of def.nodes ?? []) {
+    if (!n.spine) continue;
+    const c = spineCenter(n);
+    const sp = tuning.spine;
+    for (let i = 0; i < n.spine.rings; i++) {
+      const crown = i === n.spine.rings - 1;
+      const y = c[1] + ((i + 1) / n.spine.rings) * n.spine.height - (crown ? 0 : sp.ringInset);
+      const ring = new TorusGeometry(n.spine.width * (crown ? sp.crownScale : sp.ringScale), sp.ringTube * (crown ? 2 : 1), 8, 32);
+      ring.rotateX(Math.PI / 2);
+      ring.translate(c[0], y, c[2]);
+      ring.deleteAttribute('uv');
+      ringParts.push(tagWakeGroup(ring, wake.nodeGroup(n.id)));
+    }
+  }
+  if (ringParts.length > 0) {
+    const rings = new Mesh(mergeGeometries(ringParts, false)!, glowLook(glow.clone().multiplyScalar(tuning.spine.dormantGlow), new Color(...awake.lamp)));
+    rings.position.copy(zero);
+    rings.name = `${def.id}:spine-rings`;
+    scene.add(rings);
   }
 
   // Vents: a glowing ring and a dark grate disc at each updraft base.
@@ -244,7 +282,7 @@ function buildTrainVisual(physics: DistrictPhysics, awakeMachine: number) {
   // A warm self-glow (lit windows, in spirit) so the train reads from anywhere in the chamber.
   const material = applyRim(new MeshStandardMaterial({ color: 0xffffff, emissive: tuning.train.emissive, roughness: 0.6, metalness: 0.4 }));
   const base = new Color(0x56607a);
-  applyWake(material, machineLook(base, awakeMachine));
+  wakePatch(material, machineLook(base, awakeMachine));
   const mesh = new InstancedMesh(geometry, material, Math.max(1, cars.length));
   mesh.frustumCulled = false;
   mesh.userData.noRebase = true;
@@ -294,7 +332,7 @@ function buildMoverVisual(physics: DistrictPhysics, origin: FloatingOrigin, awak
   const movers = physics.movers;
   if (movers.length === 0) return null;
   const mv = tuning.movers;
-  const material = applyWake(
+  const material = wakePatch(
     applyRim(new MeshStandardMaterial({ color: 0xffffff, emissive: mv.emissive, roughness: 0.7, metalness: 0.45 })),
     machineLook(new Color(mv.baseColor), awakeMachine),
   );

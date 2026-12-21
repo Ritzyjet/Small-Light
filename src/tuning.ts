@@ -292,6 +292,12 @@ export const tuning = {
     lookAhead: 12,
     collisionMargin: 0.3,
     minDistance: 0.6,
+    /** D71: a ceiling this close above the pivot keeps the orbit camera under it. */
+    lowCeilingProbe: 3,
+    /** D71: under a low ceiling the camera eases this far out to the right (m), wall permitting... */
+    lowCeilingShoulder: 0.65,
+    /** ...at this rate (1/s). */
+    lowCeilingResponse: 3,
     /** Extra orbit distance at terminal fall speed. */
     fallExtraDistance: 3,
     fovResponse: 4,
@@ -371,6 +377,58 @@ export const tuning = {
 
   capsule: {
     radius: 0.35,
+  },
+
+  /** M3: each district's mood (DistrictDef.lighting) eases in as the camera crosses into it. */
+  lightingZones: {
+    /** Time constant (s) of the blend between moods. */
+    blendTime: 1.2,
+  },
+
+  /** GDD 6: exits as lit paths (DistrictDef.litPaths). HDR colors. */
+  litPaths: {
+    /** Barely there while dormant: the paths exist, but say nothing yet. */
+    dormant: [0.035, 0.03, 0.06] as [number, number, number],
+    /** Share of the district's awake glow color once woken. */
+    awake: 0.8,
+  },
+
+  /** D1b's lamp-spine beacon: lamp rings up its column. */
+  spine: {
+    /** Ring radius as a share of the column width; the crown ring is wider. */
+    ringScale: 0.85,
+    crownScale: 1.6,
+    ringTube: 0.22,
+    /** Rings sit this far below each segment top (m). */
+    ringInset: 2,
+    /** Dormant ring glow, as a share of the district's dormant glow color. */
+    dormantGlow: 0.5,
+  },
+
+  /** M3 interiors (the Dark Hull): shells generated around air boxes. */
+  interiors: {
+    wallThickness: 0.5,
+  },
+
+  /** M3 small doors (GDD 6, D1): slide open as the wanderer comes near (D69). */
+  doors: {
+    /** Opens when the wanderer is this close (m, to the doorway center)... */
+    openDistance: 4,
+    /** ...taking this long, eased: old, heavy machinery. */
+    openTime: 2.6,
+    /** The panel stops blocking once it is this far open (share of its width). */
+    passableAt: 0.7,
+    /** The glowing seam around a doorway: width (m), and glow as a share of the district's glow color. */
+    frameWidth: 0.04,
+    frameGlow: 1.8,
+  },
+
+  /** GDD 10: things the child left behind. */
+  leftThings: {
+    /** Faint self-glow, as a share of each thing's own color: they read on a dark floor. */
+    glow: 0.22,
+    /** The camp's lantern, still burning low. HDR color. */
+    campLight: { color: [1.0, 0.62, 0.3] as [number, number, number], intensity: 2.2, distance: 9, decay: 1.6, glassGlow: 2.2 },
   },
 
   /** Test chamber construction (M1). */
@@ -552,6 +610,36 @@ export const tuning = {
     camps: [3, 5] as Range,
     /** D15: v1 marks cover roughly this maturity span. */
     v1MaturitySpan: [0, 0.3] as Range,
+    /**
+     * D15, D70: the whole-game trail's fixed length (m). Maturity = distance along it / this.
+     * The v1 slice (Hull, Hall, Foundry) covers its first 30%.
+     */
+    totalLength: 12000,
+  },
+
+  /** M3: how chalk marks are drawn and laid on surfaces (GDD 10). */
+  chalk: {
+    /** Canvas size (px) of each mark. Jitter (trail.lineJitter*) is in these pixels. */
+    canvasSize: 256,
+    /** Stroke width as a share of the canvas: a thick stub of chalk in a small hand. */
+    lineWidth: 0.045,
+    /** Floor marks are seen at a low angle: their lines are this much thicker. */
+    floorLineScale: 1.6,
+    /** Strokes are drawn this many times, offset, for the chalky double line. */
+    passes: 3,
+    /** Specks rubbed out of each mark (chalk grain). */
+    grain: 900,
+    /** Chalk colors: mostly white; suns yellow, flowers pink, sometimes blue. */
+    colors: ['#f2ede2', '#f4dc7a', '#f0a8b8', '#9cc8ef'] as string[],
+    /** Self-glow, so marks read on the darkest wall. */
+    glow: 0.32,
+    /** Plane side as a multiple of the mark's size (the drawing fills most of the canvas). */
+    planeScale: 1.15,
+    /** Off the surface (m), against z-fighting. */
+    surfaceOffset: 0.012,
+    /** How far behind its placed position a mark looks for its surface (m), and from how far in front. */
+    snapDistance: 1.5,
+    snapLift: 0.3,
   },
 
   reunion: {
@@ -565,6 +653,8 @@ export const tuning = {
     /** No more than one swell per this many seconds, never overlapping. */
     minSwellInterval: 180,
     /** M2 wake sounds (GDD 11): the node hums up while held, a swell rides the first wave. */
+    /** M3: a small door grinding open. */
+    door: { scrapeFreq: [180, 420] as [number, number], scrapeGain: 0.35, clunkFreq: 60, clunkGain: 0.5 },
     wake: {
       humFreq: [70, 140] as Range,
       humGain: 0.12,

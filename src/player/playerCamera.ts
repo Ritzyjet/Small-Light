@@ -30,6 +30,9 @@ export class PlayerCamera {
   private readonly target = new Vector3();
   private readonly look = new Vector3();
   private readonly tmp = new Vector3();
+  private readonly side = new Vector3();
+  /** 0..1: how far the camera has eased into its low-ceiling (corridor) placement (D71). */
+  private lowCeiling = 0;
   private readonly hit = emptyRayHit();
 
   constructor(
@@ -85,6 +88,33 @@ export class PlayerCamera {
       this.distance = MathUtils.lerp(this.distance, want, 1 - Math.exp(-4 * dt));
       this.rig.forward(this.dir);
       this.target.copy(this.pivot).addScaledVector(this.dir, -this.distance);
+      // D71, low ceilings (the Dark Hull): rather than rise into the ceiling and be pulled in tight
+      // behind the wanderer, the camera stays under it at full distance, looking along the corridor.
+      // In a corridor the wanderer would hide everything ahead, so the camera also eases out over
+      // the right shoulder (as far as the wall allows).
+      this.tmp.set(0, 1, 0);
+      const ceiling = this.collision.raycast(this.pivot, this.tmp, c.lowCeilingProbe, this.hit);
+      this.lowCeiling = MathUtils.lerp(this.lowCeiling, ceiling ? 1 : 0, 1 - Math.exp(-c.lowCeilingResponse * dt));
+      if (ceiling) {
+        const maxY = this.pivot.y + ceiling.distance - c.collisionMargin;
+        if (this.target.y > maxY) {
+          const flat = Math.hypot(this.dir.x, this.dir.z);
+          if (flat > 1e-3) {
+            this.target.x = this.pivot.x - (this.dir.x / flat) * this.distance;
+            this.target.z = this.pivot.z - (this.dir.z / flat) * this.distance;
+          }
+          this.target.y = maxY;
+        }
+      }
+      if (this.lowCeiling > 0.01) {
+        const flat = Math.hypot(this.dir.x, this.dir.z);
+        if (flat > 1e-3) {
+          this.side.set(-this.dir.z / flat, 0, this.dir.x / flat);
+          const wall = this.collision.raycast(this.pivot, this.side, c.lowCeilingShoulder + c.collisionMargin, this.hit);
+          const room = wall ? Math.max(0, wall.distance - c.collisionMargin) : c.lowCeilingShoulder;
+          this.target.addScaledVector(this.side, Math.min(room, c.lowCeilingShoulder) * this.lowCeiling);
+        }
+      }
       this.pos.lerp(this.target, 1 - Math.exp(-c.orbitResponse * dt));
     }
 
@@ -135,14 +165,21 @@ export class PlayerCamera {
     }
   }
 
-  /** D20: an edge is a drop of at least vistaEdgeDrop within vistaEdgeRadius. */
+  /**
+   * D20: an edge is a drop of at least vistaEdgeDrop within vistaEdgeRadius. D71: only where the
+   * wanderer could see it: a probe behind a wall (the void outside a corridor) is not an edge.
+   */
   private checkNearEdge(player: Player): boolean {
     const c = tuning.camera;
-    const down = this.tmp.set(0, -1, 0);
+    const down = new Vector3(0, -1, 0);
+    const out = new Vector3();
+    const eye = new Vector3(player.position.x, player.position.y + 1, player.position.z);
     const probe = new Vector3();
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      probe.set(player.position.x + Math.cos(a) * c.vistaEdgeRadius, player.position.y + 1, player.position.z + Math.sin(a) * c.vistaEdgeRadius);
+      out.set(Math.cos(a), 0, Math.sin(a));
+      if (this.collision.raycast(eye, out, c.vistaEdgeRadius, this.hit)) continue;
+      probe.copy(eye).addScaledVector(out, c.vistaEdgeRadius);
       const hit = this.collision.raycast(probe, down, c.vistaEdgeDrop + 1, this.hit);
       if (!hit) return true;
     }

@@ -5,7 +5,8 @@ import { tuning } from '../tuning';
  * - a low hum that rises while a node is held;
  * - a deep thump when it wakes, and a slow pad swell under the wave (at most one swell every
  *   `audio.minSwellInterval` seconds, never overlapping);
- * - a soft low chime when an echo arrives, quieter with distance.
+ * - a soft low chime when an echo arrives, quieter with distance;
+ * - M3: a small door grinding aside (filtered noise and a low scrape), ending in a clunk.
  */
 export class WakeSounds {
   private readonly humOsc: OscillatorNode;
@@ -106,5 +107,46 @@ export class WakeSounds {
     osc.connect(g).connect(this.out);
     osc.start(t);
     osc.stop(t + w.echoDuration);
+  }
+
+  /** A small door grinding open over `duration` seconds. */
+  door(duration: number): void {
+    const d = tuning.audio.door;
+    const t = this.ctx.currentTime;
+    const length = Math.ceil(this.ctx.sampleRate * duration);
+    const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    // Brown-ish noise: a rough, low scrape.
+    let last = 0;
+    for (let i = 0; i < length; i++) {
+      last = (last + (Math.random() * 2 - 1) * 0.08) * 0.985;
+      data[i] = last * 6;
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(d.scrapeFreq[0], t);
+    filter.frequency.linearRampToValueAtTime(d.scrapeFreq[1], t + duration);
+    filter.Q.value = 1.2;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(d.scrapeGain, t + duration * 0.25);
+    g.gain.setValueAtTime(d.scrapeGain, t + duration * 0.8);
+    g.gain.linearRampToValueAtTime(0, t + duration);
+    noise.connect(filter).connect(g).connect(this.out);
+    noise.start(t);
+    // The clunk as it stops.
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(d.clunkFreq * 1.6, t + duration);
+    osc.frequency.exponentialRampToValueAtTime(d.clunkFreq, t + duration + 0.2);
+    const cg = this.ctx.createGain();
+    cg.gain.setValueAtTime(0, t);
+    cg.gain.setValueAtTime(d.clunkGain, t + duration);
+    cg.gain.exponentialRampToValueAtTime(1e-4, t + duration + 0.9);
+    osc.connect(cg).connect(this.out);
+    osc.start(t);
+    osc.stop(t + duration + 1);
   }
 }

@@ -93,7 +93,8 @@ export class WakeField {
   /** CPU time of the last `update` (ms), for the debug overlay. */
   lastUpdateMs = 0;
 
-  constructor(def: DistrictDef) {
+  /** `def`: a district, or every node of a world's districts (M3). */
+  constructor(def: Pick<DistrictDef, 'nodes'>) {
     this.nodes = def.nodes ?? [];
     this.flags = new Float32Array(tuning.wake.maxGroups);
     let group = 1;
@@ -105,6 +106,13 @@ export class WakeField {
   /** Share of this district's nodes that are awake (D12: the district's wake state). */
   get districtWake(): number {
     return this.nodes.length === 0 ? 0 : this.activated.size / this.nodes.length;
+  }
+
+  /** How far a node's own wave has grown (0..1): 0 while dormant, 1 once it has crossed its radius. */
+  nodeProgress(id: string, time: number): number {
+    const v = this.volumes.find((w) => w.kind === 'wave' && w.nodeId === id);
+    if (!v) return 0;
+    return Math.max(0, waveRadius(v, time)) / v.radius;
   }
 
   node(id: string): NodeDef | undefined {
