@@ -26,7 +26,7 @@ const T = tuning.trials;
 const DT = 1 / tuning.sim.hz;
 
 function makeTrial(seed = 'small-light') {
-  const def = worlds.trials!;
+  const def = worlds['trials-t1']!;
   const scene = new Scene();
   const origin = new FloatingOrigin(scene, tuning.origin.rebaseDistance, tuning.origin.snap);
   const world = buildWorld(def, origin, new Rng(seed), seed);
@@ -112,7 +112,9 @@ describe('the trials tuning profile (D107)', () => {
     expect(() => applyProfile(copy, { glide: { notAValue: 1 } })).toThrow();
     expect(() => applyProfile(copy, { glide: 3 })).not.toThrow();
     expect(tuning.glide.maxSpeed).toBe(95);
-    expect(tuning.trials.overrides).toEqual({});
+    // Since T2 the profile only changes how far and how the city's structure is drawn (D138), never movement.
+    expect(Object.keys(tuning.trials.overrides)).toEqual(['superstructure']);
+    expect(tuning.superstructure.radii.medium.huge).toBe(3600);
   });
 });
 

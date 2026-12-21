@@ -27,7 +27,7 @@ Third-person exploration game for desktop web (Vite + TypeScript + Three.js). A 
 - On the `glide-trials` branch, `Small Light Glide Trials Design Document.md` (the trials doc) is the spec for the new mode, Glide Trials.
 - The main GDD (`Small Light — Game Design Document1.1.md`) still covers shared movement: its section 4a applies wherever the trials doc is silent.
 - Trials may show a HUD and text. The no-HUD and no-text hard rules above apply to the story game only.
-- On this branch `npm run dev` opens Glide Trials (`?world=trials`); `?world=well` is the story game. Trials numbers live in `tuning.trials`, rings in `src/data/trials/`, code in `src/trials/` (D106–D127).
+- On this branch `npm run dev` opens Glide Trials in Lantern City (`?world=trials`); `?world=well` is the story game, `?world=trials-t1` the T1 course. Trials numbers live in `tuning.trials`, run code in `src/trials/`, the city generator, landmarks and ring placement in `src/city/`, tier data in `src/data/city/` (D106–D139).
 
 ## Milestones (GDD §14)
 

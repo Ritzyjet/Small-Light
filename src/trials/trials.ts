@@ -8,6 +8,9 @@ import { tuning } from '../tuning';
 import type { Mover } from '../world/movers';
 import { TrialsHud } from './hud';
 import type { TrialsLayout } from './layout';
+import { cityMood } from '../city/cityMood';
+import type { LightingZone } from '../render/lighting';
+import type { LightingOverride } from '../world/district';
 import { RingVisuals } from './ringVisuals';
 import { TrialRings } from './rings';
 import { TrialRun } from './run';
@@ -85,6 +88,26 @@ export class TrialsMode {
   }
 
   /** After the player has stepped (before the floating origin moves): clock, rings, boost. */
+  /** Lantern City's edge: past `radius` the wind pushes inward, at full strength `fringe` m further. */
+  private crosswind(dt: number): void {
+    const c = tuning.trials.city;
+    const d = Math.hypot(p1.x, p1.z);
+    if (d <= c.radius) return;
+    const k = Math.min(1, (d - c.radius) / c.fringe) * c.crosswind * dt;
+    const pos = this.host.player.position;
+    pos.x -= (p1.x / d) * k;
+    pos.z -= (p1.z / d) * k;
+  }
+
+  /** Lantern City's tinted fog at an absolute point (null elsewhere: the district's own mood). */
+  zone(abs: Vector3): LightingZone | null {
+    if (!this.layout.city) return null;
+    this.mood.dormant = cityMood(abs.x, abs.y, abs.z, this.layout.city.landmarks, this.moodOverride);
+    return this.mood;
+  }
+  private readonly moodOverride: LightingOverride = {};
+  private readonly mood: LightingZone = { wake: 0 };
+
   afterStep(dt: number): void {
     const player = this.host.player;
     const run = this.run;
@@ -101,6 +124,9 @@ export class TrialsMode {
     // Held Recover costs time; the deep draft's own fallback does not (D115).
     if (player.recoverCount !== this.recoverSeen) run.charge(tuning.trials.run.recoverCost);
     this.recoverSeen = player.recoverCount;
+
+    // Beyond the city's core a steady crosswind pushes the glider back inward (T2, D136).
+    if (this.layout.city) this.crosswind(dt);
 
     run.update(dt);
     this.rings.step();

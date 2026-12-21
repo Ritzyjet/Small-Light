@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import type { Landmark } from '../city/landmarks';
 import type { Vec3 } from '../world/district';
 import { tuning } from '../tuning';
 
@@ -38,6 +39,8 @@ export interface LaunchDef {
 export interface TrialsLayout {
   launch: LaunchDef;
   rings: RingDef[];
+  /** Lantern City (T2): its landmarks, for tinted fog, the crosswind and debug teleports. */
+  city?: { landmarks: Landmark[] };
 }
 
 export function ringRadius(r: RingDef): number {

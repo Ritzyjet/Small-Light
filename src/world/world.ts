@@ -112,7 +112,7 @@ export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng, seed
   // M1.5: the streamed superstructure fills a district that asks for one (D94).
   const host = districts.find((d) => d.def.superstructure);
   const superstructure = host
-    ? new CellStreamer(makeGenContext(seed, superstructureKeepOuts(host.def, host.expanded.solids)), origin)
+    ? new CellStreamer(makeGenContext(seed, superstructureKeepOuts(host.def, host.expanded.solids), undefined, host.def.superstructure!.generator), origin)
     : null;
   const statics: Collider = superstructure ? new UnionCollider([collision, superstructure]) : collision;
 

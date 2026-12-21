@@ -290,7 +290,7 @@ describe('streaming collision (D94)', () => {
     const expected = (4 / 3) * Math.PI * ((r.huge + C) / C) ** 3;
     expect(visuals.cellCount).toBeGreaterThan(expected * 0.5);
     expect(visuals.cellCount).toBeLessThan(expected * 1.5);
-    const meshes = w.scene.children.filter((o) => o.name.startsWith('superstructure:'));
+    const meshes = w.scene.children.filter((o) => o.name.startsWith('superstructure:') && o.visible);
     expect(meshes.length).toBeLessThanOrEqual(10);
     expect(visuals.instanceCount).toBeGreaterThan(10000);
     // 6 km on, everything shown is new and still within range.

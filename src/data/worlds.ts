@@ -3,6 +3,7 @@ import { darkHull } from './districts/darkHull';
 import { dormantHall } from './districts/dormantHall';
 import { foundry } from './districts/foundry';
 import { movementRange } from './districts/movementRange';
+import { lanternCity, cityLayout } from './districts/lanternCity';
 import { superstructure } from './districts/superstructure';
 import { t1Layout } from './trials/t1';
 import { ringClearances } from '../trials/layout';
@@ -33,8 +34,18 @@ const trialsSuperstructure: DistrictDef = {
 };
 
 export const worlds: Record<string, WorldDef> = {
+  /** Glide Trials since T2: Lantern City (D129). */
   trials: {
     id: 'trials',
+    districts: [lanternCity],
+    spawn: { position: cityLayout.launch.spawn, yawDeg: cityLayout.launch.yawDeg },
+    catchAltitude: -Infinity,
+    deepDraft: lanternCity.superstructure!.deepDraft,
+    trials: cityLayout,
+  },
+  /** T1's test course in the M1.5 superstructure (`?world=trials-t1`), kept for the T1 tests. */
+  'trials-t1': {
+    id: 'trials-t1',
     districts: [trialsSuperstructure],
     spawn: { position: t1Layout.launch.spawn, yawDeg: t1Layout.launch.yawDeg },
     catchAltitude: -Infinity,

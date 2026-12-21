@@ -1,5 +1,6 @@
 import { hashString } from '../../core/rng';
 import { tuning } from '../../tuning';
+import { generateCityCell } from '../../city/cityGen';
 
 /**
  * The superstructure's cells (M1.5, D94): 400 m cubes, each generated from its integer coordinates
@@ -31,7 +32,10 @@ export type PrimKind =
   | 'tank'
   | 'cable'
   | 'light'
-  | 'panel';
+  | 'panel'
+  // Lantern City (T2): emissive sign quads and neon strips (never colliding).
+  | 'sign'
+  | 'neon';
 
 export type Tier = 0 | 1 | 2;
 
@@ -59,6 +63,8 @@ export interface Prim {
   /** Panels: the patch they belong to (LOD is chosen per patch) and whether they show at LOD 2. */
   patch: number;
   major: boolean;
+  /** Lantern City: an RGB multiplier on the prim's color (tower tints, neon and sign colors), or null. */
+  tint: number[] | null;
 }
 
 /** A capsule generated things keep out of (absolute). */
@@ -88,10 +94,12 @@ export interface GenContext {
   /** tuning.superstructure.density, read when the context is made. */
   density: number;
   keepOuts: KeepOut[];
+  /** Which generator fills the cells: the M1.5 superstructure (default) or Lantern City (T2, D129). */
+  kind?: 'superstructure' | 'city';
 }
 
-export function makeGenContext(seed: string, keepOuts: KeepOut[], density = tuning.superstructure.density): GenContext {
-  return { seed: hashString(`superstructure:${seed}`), density, keepOuts };
+export function makeGenContext(seed: string, keepOuts: KeepOut[], density = tuning.superstructure.density, kind: GenContext['kind'] = 'superstructure'): GenContext {
+  return { seed: hashString(`${kind === 'city' ? 'city' : 'superstructure'}:${seed}`), density, keepOuts, kind };
 }
 
 export function cellKey(i: number, j: number, k: number): string {
@@ -150,8 +158,8 @@ const SALT = {
   small: 9,
 };
 
-function prim(kind: PrimKind, tier: Tier, x: number, y: number, z: number, sx: number, sy: number, sz: number): Prim {
-  return { kind, tier, x, y, z, sx, sy, sz, yaw: 0, axis: 1, collide: true, shade: 0.5, win: 0, seed: 0, patch: -1, major: false };
+export function prim(kind: PrimKind, tier: Tier, x: number, y: number, z: number, sx: number, sy: number, sz: number): Prim {
+  return { kind, tier, x, y, z, sx, sy, sz, yaw: 0, axis: 1, collide: true, shade: 0.5, win: 0, seed: 0, patch: -1, major: false, tint: null };
 }
 
 // ───────────────────────── Spars and girders (shared by neighbours) ─────────────────────────
@@ -414,6 +422,7 @@ function center(p: Prim, axis: 0 | 1 | 2): number {
  * order, and a lower tier's prims are always a prefix of a higher tier's.
  */
 export function generateCell(ctx: GenContext, i: number, j: number, k: number, tier: Tier): CellContent {
+  if (ctx.kind === 'city') return generateCityCell(ctx, i, j, k, tier);
   const t = tuning.superstructure;
   const C = t.cellSize;
   const x0 = i * C;

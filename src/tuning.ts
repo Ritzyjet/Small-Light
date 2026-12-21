@@ -1073,7 +1073,14 @@ export const tuning = {
    */
   trials: {
     /** Deep-merged over `tuning` (minus this block) when the trials world loads. Empty in T1. */
-    overrides: {},
+    overrides: {
+      superstructure: {
+        // Lantern City's fog hides almost everything past ~2.5 km (D138): huge forms are drawn only that far.
+        radii: { low: { huge: 2000 }, medium: { huge: 2600 }, high: { huge: 3200 } },
+        // Amber windows (the palette's), more of them lit.
+        windows: { color: 0xffb02e, lit: 0.3, intensity: 1.6 },
+      },
+    },
     run: {
       /** The bar at the start, and its cap (s). Time over the cap is lost. */
       startTime: 30,
@@ -1124,6 +1131,8 @@ export const tuning = {
       chordRadius: 3,
       /** Line of sight: at least `sightCount` rings or a beacon within `sightRange` (m). */
       sightRange: 300,
+      /** ...except in the Crown, where gaps may reach this far. */
+      crownSightRange: 600,
       sightCount: 2,
       /** Rings on flight lines and open-space lines are this far apart along the path (m). */
       spacing: 140,
@@ -1184,6 +1193,121 @@ export const tuning = {
       pinkColor: 0xff4f8b,
       tealColor: 0x2ee6c8,
       limeColor: 0xc8ff3c,
+    },
+    /** The reserved hue band (degrees) and what counts as a color in it (D122). */
+    reserved: { hue: [70, 110] as Range, saturation: 0.25, value: 0.1 },
+    /**
+     * Lantern City (T2, trials doc, The city). The plan (streets, blocks, towers) comes from
+     * `planSeed` alone, so rings can live in its streets whatever `?seed=` is; the seed changes only
+     * the dressing (D129).
+     */
+    city: {
+      planSeed: 'lantern-city',
+      /** The playable core's radius; beyond it the city thins into fog over `fringe` (m). */
+      radius: 6000,
+      fringe: 1500,
+      /** Block sizes, street widths (avenues every few streets, a few narrow ones) (m). */
+      block: [130, 250] as Range,
+      street: [48, 96] as Range,
+      avenueEvery: 5,
+      avenue: [120, 160] as Range,
+      narrowChance: 0.12,
+      narrow: [26, 34] as Range,
+      /** Alleys between towers in one block (m), and how many towers a block holds. */
+      alley: [14, 22] as Range,
+      towers: [1, 3] as [number, number],
+      /** Empty blocks: plazas, open shafts top to bottom. */
+      plazaChance: 0.05,
+      /** Tower tops (m): most end in the Skyline; some reach the Crown (more near the middle); a few end low. */
+      top: { skyline: [1580, 1990] as Range, crown: [1900, 3100] as Range, low: [200, 560] as Range, crownChance: 0.16, lowChance: 0.07, centerBoost: 2500 },
+      /** Setbacks: how many, and how much each one steps in (share of the narrower side, per side). */
+      setbacks: [1, 4] as [number, number],
+      /** Setbacks start at this share of a tower's height. */
+      setbackFrom: 0.5,
+      inset: [0.03, 0.08] as Range,
+      /** Style weights: slab, stepped, spire, cylinder, lattice. */
+      style: [0.34, 0.26, 0.16, 0.14, 0.1] as [number, number, number, number, number],
+      /** Crown pieces: cap height share of the top, and the mast's height (m). */
+      cap: [0.03, 0.07] as Range,
+      mast: [30, 140] as Range,
+      lattice: { column: [4, 8] as Range, brace: [36, 60] as Range },
+      /** Window strength per tier: Crown, Skyline, Boulevards, Underhive, Deep. */
+      windows: [0.9, 1.0, 1.0, 0.55, 0] as [number, number, number, number, number],
+      windowColor: 0xffb02e,
+      /** Dressing per street segment per cell (×density, D97), by tier: Crown, Skyline, Boulevards, Underhive, Deep. */
+      bridges: [0.4, 3.5, 3.5, 1.6, 2.6] as [number, number, number, number, number],
+      bridgeWidth: [8, 18] as Range,
+      bridgeThickness: [4, 9] as Range,
+      cables: [1, 16, 18, 8, 4] as [number, number, number, number, number],
+      cableThickness: [0.3, 1.0] as Range,
+      /** Lines running along the streets, and their lengths (m). */
+      alongCables: [0, 26, 14, 6, 3] as [number, number, number, number, number],
+      alongCableLength: [60, 220] as Range,
+      signs: [1, 6, 6, 3, 0] as [number, number, number, number, number],
+      ledges: [1, 9, 8, 3, 2] as [number, number, number, number, number],
+      ledgeOut: [3, 7] as Range,
+      pipes: [0, 0, 1, 7, 4] as [number, number, number, number, number],
+      pipeDiameter: [1.5, 5] as Range,
+      lights: [6, 22, 26, 22, 18] as [number, number, number, number, number],
+      /** Sign sizes (m): blade signs stand out from a wall; billboards lie flat on it; pictograms. */
+      blade: { width: [3, 6] as Range, height: [10, 26] as Range, out: [1, 3] as Range },
+      billboard: { width: [18, 42] as Range, height: [7, 16] as Range },
+      pictogram: [5, 9] as Range,
+      signIntensity: 2.4,
+      /** At most this many sign quads drawn (trials doc, The living city). */
+      maxSigns: 600,
+      /** Aircraft beacons on masts, and the landmarks' neon (color multipliers, for bloom). */
+      beacon: 4,
+      neon: 3,
+      /** Light spill: a glow quad on the wall around each sign, this much bigger and this bright. */
+      spillScale: 2.4,
+      spillGlow: 0.32,
+      /** Sign quads are kept apart from rings' sightlines by this much more (m). */
+      ringMargin: 4,
+      /** Beyond `radius`, a steady crosswind pushes inward, at full strength `fringe` m further (m/s). */
+      crosswind: 16,
+      /** The deep draft (D123). */
+      deepDraft: -4000,
+      /**
+       * Tinted fog (D135): tier colors blend over this many meters either side of a boundary; near a
+       * glowing landmark the fog moves this far toward its color, at this brightness. Density is a
+       * factor on the tiers' own; the lights are the city's (few: emissive-first).
+       */
+      mood: { blend: 150, glow: 0.35, glowBrightness: 0.35, density: 1, ambient: 0.5, hemisphere: 0.55, key: 0.35, rim: 0.4 },
+      /** The density rule (D137): every sampled region at least this, the whole tier at least metric.target. */
+      densityBreak: 0.7,
+      /** The Sign Forest: how many blade signs pack its canyon. */
+      forestSigns: 200,
+      /**
+       * Ring placement (D133): how many standard and tight rings, the dive line off the ledge (offset
+       * from the Spindle's base, drop below the ledge, start, 1:slope), the avenue that continues it,
+       * loops round Crown spires, drops down open shafts, the street lines' slopes (1:n) and the share
+       * of the street lines per tier.
+       */
+      rings: {
+        standard: 220,
+        tight: 40,
+        diveOffset: 30,
+        diveDrop: 8,
+        diveStart: 85,
+        diveSlope: 12,
+        avenueRings: 8,
+        avenueSlope: 5,
+        loops: 3,
+        loopGap: 40,
+        loopDrop: 420,
+        loopRings: 6,
+        drops: 4,
+        dropRadius: 55,
+        dropDepth: 600,
+        dropRings: 8,
+        lineSlope: [8, 16] as Range,
+        crownShare: 0.08,
+        skylineShare: 0.32,
+        boulevardShare: 0.26,
+        underhiveShare: 0.16,
+        tightSpacing: 120,
+      },
     },
   },
 

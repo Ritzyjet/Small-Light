@@ -121,6 +121,8 @@ async function main(): Promise<void> {
   /** Lighting zones (M3): the mood of the district the camera is in, and how far it has woken. */
   const zone: LightingZone = { wake: 0 };
   const zoneFor = (abs: Vector3): LightingZone | null => {
+    const city = trials?.zone(abs);
+    if (city) return city;
     const d = districtAt(districts, abs);
     if (!d || !d.lighting) return null;
     zone.dormant = d.lighting;

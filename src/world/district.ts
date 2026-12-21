@@ -295,6 +295,8 @@ export interface SuperstructureDef {
   clear?: Array<{ from: Vec3; to: Vec3; radius: number }>;
   /** Below this absolute height the deep draft lifts a falling wanderer back up (D99). */
   deepDraft: number;
+  /** What fills the cells: the M1.5 superstructure (default) or Lantern City (Glide Trials T2, D129). */
+  generator?: 'superstructure' | 'city';
 }
 
 /**

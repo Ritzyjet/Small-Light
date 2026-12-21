@@ -7,6 +7,7 @@ import {
   InstancedMesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  PlaneGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
@@ -19,6 +20,7 @@ import { tuning } from '../../tuning';
 import type { WakeLook } from '../../wake/wakeMaterial';
 import type { PaletteDef } from '../district';
 import { tagWakeGroup } from '../districtGeometry';
+import { signMaterial, spillMaterial } from '../../city/signMaterial';
 import { cellKey } from './cellGen';
 import type { CellContent, Prim } from './cellGen';
 import { boxDistance } from './streamer';
@@ -62,6 +64,7 @@ class Pool {
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
     this.mesh.count = 0;
+    this.mesh.visible = false;
     this.mesh.frustumCulled = false;
     this.mesh.userData.noRebase = true;
     this.mesh.name = `superstructure:${name}`;
@@ -141,6 +144,8 @@ class Pool {
     if (!this.dirty) return;
     this.dirty = false;
     this.mesh.count = this.count;
+    // An empty pool costs no draw call (the M1.5 superstructure never fills the city's pools).
+    this.mesh.visible = this.count > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mesh.instanceColor!.needsUpdate = true;
     if (this.extraSize) this.mesh.geometry.getAttribute(this.extraName).needsUpdate = true;
@@ -344,7 +349,7 @@ export interface SuperstructureVisualsOptions {
 }
 
 export class SuperstructureVisuals {
-  private readonly pools: Record<'huge' | 'ring' | 'kit' | 'tank' | 'cable' | 'light' | 'panel0' | 'panel1', Pool>;
+  private readonly pools: Record<'huge' | 'ring' | 'kit' | 'tank' | 'cable' | 'light' | 'panel0' | 'panel1' | 'neon' | 'sign' | 'spill', Pool>;
   private readonly cells = new Map<string, CellState>();
   /** Absolute anchor the instances are written relative to. */
   private readonly anchor = new Vector3();
@@ -367,6 +372,9 @@ export class SuperstructureVisuals {
     const look = (d: number, a: number) => ({ dormant: new Color(d), awake: new Color(a) });
     const std = (roughness: number, metalness: number) => applyRim(new MeshStandardMaterial({ color: 0xffffff, roughness, metalness }));
     const structure = options.applyWake(std(0.75, 0.35), look(pal.metal, aw.metal));
+    // Huge forms can carry windows too (Lantern City's towers, T2); M1.5's never do (win 0).
+    const hugeMaterial = options.applyWake(applyWindows(std(0.75, 0.35)), look(pal.metal, aw.metal));
+    const neonMaterial = new MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     const dark = options.applyWake(std(0.85, 0.25), look(pal.dark, aw.dark));
     const kit = options.applyWake(applyWindows(std(0.8, 0.3)), look(pal.rock, aw.rock));
     const lightMaterial = options.applyWake(new MeshBasicMaterial({ color: 0xffffff }), {
@@ -376,7 +384,7 @@ export class SuperstructureVisuals {
     });
     const box = () => tagWakeGroup(new BoxGeometry(1, 1, 1), 0);
     this.pools = {
-      huge: new Pool('huge', box(), structure, 8192),
+      huge: new Pool('huge', box(), hugeMaterial, 8192, { name: 'aWin', size: 2 }),
       ring: new Pool('ring', tagWakeGroup(new TorusGeometry(1, t.ring.tube, t.ring.segments[1], t.ring.segments[0]), 0), structure, 256),
       kit: new Pool('kit', box(), kit, 32768, { name: 'aWin', size: 2 }),
       tank: new Pool('tank', tagWakeGroup(new CylinderGeometry(0.5, 0.5, 1, t.tank.segments, 1), 0), structure, 2048),
@@ -384,7 +392,12 @@ export class SuperstructureVisuals {
       light: new Pool('light', box(), lightMaterial, 8192),
       panel0: new Pool('panel0', tagWakeGroup(greebleGeometry(), 0), dark, 8192),
       panel1: new Pool('panel1', box(), dark, 16384),
+      // Lantern City (T2): neon strips and beacons, sign faces and their light spill.
+      neon: new Pool('neon', box(), neonMaterial, 1024),
+      sign: new Pool('sign', new PlaneGeometry(1, 1), signMaterial(), 256, { name: 'aSign', size: 4 }),
+      spill: new Pool('spill', new PlaneGeometry(1, 1), spillMaterial(), 256),
     };
+    this.pools.spill.mesh.renderOrder = 2;
     for (const p of Object.values(this.pools)) scene.add(p.mesh);
     this.quality = options.quality;
     this.lightColors = [t.light.warmColor, t.light.coolColor, t.light.paleColor].map((c) => new Color(c));
@@ -513,14 +526,57 @@ export class SuperstructureVisuals {
     const shades = tuning.superstructure.shade;
     const shade = (c: Float32Array, slot: number, p: Prim) => {
       const v = shades[0] + (shades[1] - shades[0]) * p.shade;
-      c[slot * 3] = c[slot * 3 + 1] = c[slot * 3 + 2] = v;
+      const t = p.tint;
+      c[slot * 3] = v * (t ? t[0]! : 1);
+      c[slot * 3 + 1] = v * (t ? t[1]! : 1);
+      c[slot * 3 + 2] = v * (t ? t[2]! : 1);
     };
     const of = (kinds: Prim['kind'][]) => prims.filter((p) => kinds.includes(p.kind));
+    /** Colors straight from the tint (neon, signs, city lights). */
+    const glow = (c: Float32Array, slot: number, p: Prim, k = 1) => {
+      const t = p.tint ?? [1, 1, 1];
+      c[slot * 3] = t[0]! * k;
+      c[slot * 3 + 1] = t[1]! * k;
+      c[slot * 3 + 2] = t[2]! * k;
+    };
+    const neon = of(['neon']);
+    P.neon.add(id, neon.length, (m, c, _e, slot, q) => (writeBox(m, slot, neon[q]!, a.x, a.y, a.z), glow(c, slot, neon[q]!)));
+    // Signs, up to the budget (trials doc: at most 600 sign quads drawn), each with its spill.
+    const cap = tuning.trials.city.maxSigns;
+    const signs = of(['sign']).slice(0, Math.max(0, cap - P.sign.instances));
+    const city = tuning.trials.city;
+    P.sign.add(id, signs.length, (m, c, e, slot, q) => {
+      const p = signs[q]!;
+      writeBox(m, slot, p, a.x, a.y, a.z);
+      glow(c, slot, p);
+      e![slot * 4] = p.win;
+      e![slot * 4 + 1] = p.seed;
+      e![slot * 4 + 2] = p.sx / Math.max(0.1, p.sy);
+      e![slot * 4 + 3] = 0;
+    });
+    P.spill.add(id, signs.length, (m, c, _e, slot, q) => {
+      const p = signs[q]!;
+      const nx = Math.sin(p.yaw);
+      const nz = Math.cos(p.yaw);
+      // Billboards and pictograms light the wall behind them; blades glow around themselves.
+      const back = p.win >= 1 ? -0.4 : 0;
+      writeBox(m, slot, { ...p, x: p.x + nx * back, z: p.z + nz * back, sx: p.sx * city.spillScale, sy: p.sy * city.spillScale }, a.x, a.y, a.z);
+      glow(c, slot, p, city.spillGlow);
+    });
     if (part === 'h') {
       const boxes = of(['spar', 'girder', 'mass', 'cap']);
-      P.huge.add(id, boxes.length, (m, c, _e, slot, q) => (writeBox(m, slot, boxes[q]!, a.x, a.y, a.z), shade(c, slot, boxes[q]!)));
+      P.huge.add(id, boxes.length, (m, c, e, slot, q) => {
+        const p = boxes[q]!;
+        writeBox(m, slot, p, a.x, a.y, a.z);
+        shade(c, slot, p);
+        e![slot * 2] = p.win;
+        e![slot * 2 + 1] = p.seed;
+      });
       const rings = of(['ring']);
       P.ring.add(id, rings.length, (m, c, _e, slot, q) => (writeRing(m, slot, rings[q]!, a.x, a.y, a.z), shade(c, slot, rings[q]!)));
+      // Lantern City's cylinder towers are huge forms too.
+      const tanks = of(['tank']);
+      P.tank.add(id, tanks.length, (m, c, _e, slot, q) => (writeTank(m, slot, tanks[q]!, a.x, a.y, a.z), shade(c, slot, tanks[q]!)));
     } else if (part === 'm') {
       const kit = of(['rib', 'cluster', 'truss']);
       P.kit.add(id, kit.length, (m, c, e, slot, q) => {
@@ -541,6 +597,10 @@ export class SuperstructureVisuals {
       P.light.add(id, lights.length, (m, c, _e, slot, q) => {
         const p = lights[q]!;
         writeBox(m, slot, p, a.x, a.y, a.z);
+        if (p.tint) {
+          glow(c, slot, p);
+          return;
+        }
         const col = this.lightColors[Math.floor(p.shade * this.lightColors.length) % this.lightColors.length]!;
         c[slot * 3] = col.r;
         c[slot * 3 + 1] = col.g;
