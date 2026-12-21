@@ -48,7 +48,7 @@ export const CONTROLS: Array<{ group: string; rows: ControlRow[] }> = [
       { action: 'Dive / climb', keys: ['W', 'S'], pad: ['Left stick'], note: 'Dive to gain speed, pull up to turn it back into height' },
       { action: 'Bank', keys: ['A', 'D'], pad: ['Left stick'] },
       { action: 'Steer', keys: ['Mouse'], pad: ['Right stick'] },
-      { action: 'Wall run', keys: ['Fly close along a wall'], pad: [], note: 'W keeps running · Space kicks off · Space again opens the glider' },
+      { action: 'Wall run', keys: ['Fly close along a wall'], pad: [], note: 'W keeps running · Space opens the glider and leaves the wall' },
     ],
   },
   {

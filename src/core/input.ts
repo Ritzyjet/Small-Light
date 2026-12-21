@@ -156,6 +156,18 @@ export class Input {
     return this.released.delete(action);
   }
 
+  /**
+   * D159: rumble on the connected gamepad, where the browser and pad support it (dual-rumble).
+   * Magnitudes 0-1, duration ms. Does nothing on keyboard and mouse, or without support.
+   */
+  rumble(strong: number, weak: number, durationMs: number): void {
+    if (this.lastDevice !== 'gamepad') return;
+    const pad = this.readGamepad() as (Gamepad & { vibrationActuator?: { playEffect?: (type: string, params: object) => Promise<unknown> } }) | null;
+    const act = pad?.vibrationActuator;
+    if (!act?.playEffect) return;
+    act.playEffect('dual-rumble', { startDelay: 0, duration: durationMs, strongMagnitude: Math.min(1, strong), weakMagnitude: Math.min(1, weak) }).catch(() => undefined);
+  }
+
   /** Raw key query, for debug-only controls that have no game action. */
   isKeyDown(code: string): boolean {
     return this.keys.has(code);

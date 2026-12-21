@@ -106,6 +106,7 @@ export function createDebugPanel(deps: DebugPanelDeps): GUI {
   move.add(tuning.glide, 'mouseYawGain', 0.2, 3, 0.1).name('mouse yaw gain');
   move.add(tuning.grounded, 'walkSpeed', 1, 6, 0.1).name('walk speed');
   move.add(deps.camera, 'reduceMotion').name('reduce motion').onChange(deps.saveSettings);
+  addMovementPass(move);
 
   const fly = gui.addFolder('Free camera');
   fly.add(tuning.debugFly, 'speed', 5, 400, 1).name('speed (m/s)');
@@ -191,4 +192,64 @@ function addTrialsFolder(gui: GUI, deps: DebugPanelDeps, t: TrialsDebugDeps): vo
   }, 500);
   f.add(t, 'openGlyphs').name('glyph sheet (new tab)');
   f.add(t, 'openBench').name('bench (new tab)');
+}
+
+/** The trials movement pass (D157-D161): a slider for every value it added or overrode. */
+function addMovementPass(parent: GUI): void {
+  const f = parent.addFolder('Movement pass (D157-D161)');
+  const gl = tuning.glide;
+  const glide = f.addFolder('Heavier glider (D157)');
+  glide.add(gl, 'handsOffSpeedShare', 0.2, 1, 0.05).name('hands-off speed (share of cruise)');
+  glide.add(gl, 'turnDragPerRad', 0, 15, 0.5).name('turn drag (m/s² per rad bank)');
+  glide.add(gl, 'minSpeed', 6, 30, 0.5).name('stall speed');
+  glide.add(gl, 'stallRecoverySpeed', 8, 34, 0.5).name('stall recovery speed');
+  glide.add(gl, 'highSpeedDrag', 0, 1, 0.01).name('high-speed drag');
+  const fa = tuning.falling;
+  const tuck = f.addFolder('Tucked dive (D157)');
+  tuck.add(fa, 'tuckDive').name('furl starts a tucked dive');
+  tuck.add(fa, 'tuckGravityMultiplier', 1, 4, 0.05).name('tuck gravity ×');
+  tuck.add(fa, 'tuckTerminalSpeed', 60, 200, 1).name('tuck terminal (m/s)');
+  tuck.add(fa, 'tuckPitchTime', 0.05, 1.5, 0.05).name('nose-down time (s)');
+  const aw = tuning.audio.wind;
+  tuck.add(aw, 'tuckGain', 0, 1, 0.01).name('tuck sound gain');
+  tuck.add(aw, 'tuckDuration', 0.05, 1.5, 0.01).name('tuck sound length (s)');
+  tuck.add(aw.tuckFreq, '0', 50, 4000, 10).name('tuck sound from (Hz)');
+  tuck.add(aw.tuckFreq, '1', 50, 8000, 10).name('tuck sound to (Hz)');
+  const wall = f.addFolder('Wall unfurl (D158)');
+  wall.add(tuning.wall, 'unfurlPush', 0, 12, 0.1).name('push off wall (m/s)');
+  wall.add(tuning.wall, 'runCooldown', 0, 2, 0.05).name('re-run cooldown (s)');
+  const gr = tuning.grapple;
+  const rope = f.addFolder('Rope tension (D159)');
+  rope.add(gr, 'tensionFrom', 0, 1, 0.01).name('tension starts (dist/length)');
+  rope.add(gr, 'tensionTo', 0.5, 1.2, 0.01).name('tension full (dist/length)');
+  rope.add(gr, 'sagShare', 0, 0.5, 0.01).name('slack sag (share of length)');
+  rope.add(gr, 'sagMax', 0, 20, 0.5).name('slack sag max (m)');
+  rope.add(gr, 'vibrateAmplitude', 0, 0.5, 0.01).name('vibration (m)');
+  rope.add(gr, 'vibrateHz', 1, 60, 1).name('vibration (Hz)');
+  rope.add(gr, 'tugDistance', 0, 2, 0.05).name('taut camera tug (m)');
+  rope.add(gr, 'tugTime', 0.05, 1, 0.05).name('taut tug time (s)');
+  rope.add(gr, 'rumbleTautStrong', 0, 1, 0.05).name('taut rumble strong');
+  rope.add(gr, 'rumbleTautWeak', 0, 1, 0.05).name('taut rumble weak');
+  rope.add(gr, 'rumbleTautMs', 0, 500, 10).name('taut rumble (ms)');
+  rope.add(gr, 'rumbleTensionWeak', 0, 1, 0.05).name('tension rumble');
+  rope.add(gr, 'rumbleTensionMs', 20, 500, 10).name('tension rumble period (ms)');
+  rope.addColor(tuning.avatar, 'ropeTautColor').name('taut rope color');
+  const ar = tuning.audio.rope;
+  rope.add(ar.creakRate, '0', 0, 20, 0.5).name('creaks/s at start');
+  rope.add(ar.creakRate, '1', 0, 30, 0.5).name('creaks/s at full');
+  rope.add(ar, 'creakPitchOctaves', 0, 3, 0.1).name('creak/hum rise (octaves)');
+  const sling = f.addFolder('Sling release (D160)');
+  sling.add(gl, 'releaseFadeTime', 0, 2, 0.05).name('swing carry fade (s)');
+  const d = tuning.debug;
+  sling.add(d, 'flightVectors').name('show velocity / angular velocity');
+  sling.add(d, 'velocityScale', 0.01, 1, 0.01).name('velocity arrow (m per m/s)');
+  sling.add(d, 'angularScale', 0.5, 20, 0.5).name('angular arrow (m per rad/s)');
+  const st = tuning.streaks;
+  const flow = f.addFolder('Wind direction (D161)');
+  flow.add(st, 'crossFlowGain', 0, 6, 0.1).name('streak cross-flow gain');
+  flow.add(st, 'bankFlow', 0, 3, 0.05).name('streak bank flow');
+  flow.add(st, 'flowResponse', 0.5, 30, 0.5).name('flow smoothing (1/s)');
+  flow.add(aw, 'pan', 0, 1, 0.05).name('wind pan');
+  flow.add(aw, 'flowOctaves', 0, 2, 0.05).name('wind up/down pitch (octaves)');
+  f.close();
 }

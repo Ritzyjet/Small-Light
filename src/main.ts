@@ -44,6 +44,7 @@ import { DriftParticles } from './render/particles';
 import { TrialsMode } from './trials/trials';
 import { applyProfile } from './trials/profile';
 import { RingDebug } from './debug/trialsDebug';
+import { FlightVectors } from './debug/flightVectors';
 import { HueAuditEffect, auditShare } from './render/hueAudit';
 import type { Bench } from './debug/bench';
 import { LivingVisuals } from './living/visuals';
@@ -283,9 +284,11 @@ async function main(): Promise<void> {
   let bench: Bench | null = null;
 
   let stats: StatsOverlay | null = null;
+  let flightVectors: FlightVectors | null = null;
   if (debug) {
     const [{ StatsOverlay }, { createDebugPanel }] = await Promise.all([import('./debug/stats'), import('./debug/panel')]);
     stats = new StatsOverlay();
+    flightVectors = new FlightVectors(scene);
     if (trials) ringDebug = new RingDebug(scene, trials.rings.rings, origin);
     const landmarkIds = new Set(trialsLayout?.city?.landmarks.map((l) => l.id) ?? []);
     const openWith = (set: Record<string, string>) => {
@@ -383,7 +386,10 @@ async function main(): Promise<void> {
     onActivate: (n) => wakeSounds?.wake(n.wakeRadius / tuning.activation.waveSpeed),
     onEcho: (v) => wakeSounds?.echo(v.center.distanceTo(cameraAbs)),
   };
-  const heard = { shots: 0, ties: 0, releases: 0 };
+  const heard = { shots: 0, ties: 0, releases: 0, tucks: 0, taut: 0 };
+  const flowVelocity = new Vector3();
+  const tugDir = new Vector3();
+  let tensionRumble = 0;
 
   // Pause (GDD 12): Esc (leaving pointer lock) or Start opens the menu; the world stops while it is open.
   let started = false;
@@ -541,17 +547,37 @@ async function main(): Promise<void> {
       // is still in the doorway, and the Hull's murk would hide the Hall (the reveal).
       const moodAt = freeCamera ? cameraAbs : zoneProbe.copy(interp).add(origin.offset);
       lighting.update(freeCamera ? null : interp, zoneFor(moodAt), dt);
-      streaks.update(dt, rig.camera, freeCamera ? 0 : player.rushSpeed, !playerCamera.reduceMotion && player.airborne);
-      wind?.update(dt, freeCamera ? 0 : player.rushSpeed, player.verticalSpeed, !freeCamera && player.airborne);
+      // D161: streaks and wind flow against the velocity as the camera sees it.
+      if (freeCamera) flowVelocity.set(0, 0, 0);
+      else player.flightVelocity(flowVelocity);
+      const flying = player.state === 'gliding' || player.state === 'towed';
+      streaks.update(dt, rig.camera, freeCamera ? 0 : player.rushSpeed, !playerCamera.reduceMotion && player.airborne, flowVelocity, flying ? player.bank : 0);
+      wind?.update(dt, freeCamera ? 0 : player.rushSpeed, player.verticalSpeed, !freeCamera && player.airborne, streaks.flow);
+      if (wind && player.tuckEvents !== heard.tucks) wind.tuck();
       if (rope) {
         if (player.shotsFired !== heard.shots) rope.throw();
         if (player.ropeTies !== heard.ties) rope.tie();
         if (player.ropeReleases !== heard.releases) rope.release();
-        rope.update(dt, player.tow !== null && player.ropeTaut, player.speed);
+        rope.update(dt, player.ropeTension, player.speed);
       }
+      // D159: the rope going taut tugs the view toward the anchor and pulses the gamepad; a tense
+      // rope buzzes it lightly.
+      const gr = tuning.grapple;
+      if (player.ropeTautEvents !== heard.taut && player.ropeEnd(tugDir)) {
+        playerCamera.tug(tugDir.sub(player.hand(flowVelocity)));
+        input.rumble(gr.rumbleTautStrong, gr.rumbleTautWeak, gr.rumbleTautMs);
+      }
+      tensionRumble -= dt;
+      if (player.ropeTension > 0 && tensionRumble <= 0) {
+        tensionRumble = gr.rumbleTensionMs / 1000;
+        input.rumble(0, gr.rumbleTensionWeak * player.ropeTension, gr.rumbleTensionMs);
+      }
+      flightVectors?.update(player, interp);
       heard.shots = player.shotsFired;
       heard.ties = player.ropeTies;
       heard.releases = player.ropeReleases;
+      heard.tucks = player.tuckEvents;
+      heard.taut = player.ropeTautEvents;
 
       // Persist the last safe ground (GDD 7), at most every couple of seconds.
       saveTimer += dt;

@@ -361,6 +361,12 @@ describe('real stalls (D41)', () => {
 
 /** The nearest point of static geometry within grapple range of the hand (absolute), searched by rays. */
 function nearestSolid(h: Harness): Vector3 {
+  const best = findNearestSolid(h);
+  expect(best).not.toBeNull();
+  return best!;
+}
+
+function findNearestSolid(h: Harness): Vector3 | null {
   const hand = h.player.hand(new Vector3());
   const dir = new Vector3();
   const hit = { point: new Vector3(), normal: new Vector3(), distance: 0 };
@@ -375,8 +381,7 @@ function nearestSolid(h: Harness): Vector3 {
       }
     }
   }
-  expect(best).not.toBeNull();
-  return best!;
+  return best;
 }
 
 describe('the three together', () => {
@@ -419,6 +424,8 @@ describe('the three together', () => {
     h.run(2); // fly clear of the train first
     expect(h.player.state).toBe('gliding');
     const flying = h.player.glideSpeed;
+    // The flight threads pillars and beams; glide on until one is in reach (D160 changed the path a little).
+    h.run(3, () => findNearestSolid(h) !== null);
     // Rope onto the nearest solid in reach (a pillar, a beam, the floor...): it ties on and swings.
     const target = nearestSolid(h);
     h.input.hold('grapple', false);

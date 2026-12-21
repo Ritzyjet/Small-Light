@@ -53,6 +53,10 @@ export class Avatar {
   private readonly scarf: ScarfRibbon;
   private readonly rope: Line;
   private readonly ropePositions: Float32Array;
+  private readonly ropeMaterial: LineBasicMaterial;
+  private readonly ropeRest = new Color(COLORS.rope);
+  private readonly ropeWarm = new Color();
+  private ropeTime = 0;
   private readonly shadow: Mesh;
   private walkPhase = 0;
   private readonly hit = emptyRayHit();
@@ -109,7 +113,8 @@ export class Avatar {
     const ropeGeometry = new BufferGeometry();
     this.ropePositions = new Float32Array(ROPE_POINTS * 3);
     ropeGeometry.setAttribute('position', new BufferAttribute(this.ropePositions, 3));
-    this.rope = new Line(ropeGeometry, new LineBasicMaterial({ color: COLORS.rope }));
+    this.ropeMaterial = new LineBasicMaterial({ color: COLORS.rope });
+    this.rope = new Line(ropeGeometry, this.ropeMaterial);
     this.rope.frustumCulled = false;
     this.rope.userData.noRebase = true;
     this.rope.visible = false;
@@ -161,7 +166,10 @@ export class Avatar {
     const onWall = player.state === 'wallrunning' || player.state === 'climbing';
     if (player.state === 'gliding' || onWall) this.facing = player.heading;
     else if (hSpeed > 0.3) this.facing = lerpAngle(this.facing, Math.atan2(-v.x, -v.z), 1 - Math.exp(-dt * 10));
-    const pitch = flying ? Math.atan2(v.y, Math.max(hSpeed, 1e-3)) : 0;
+    // D157: a tucked dive pitches the body nose-down along the velocity over `tuckPitchTime`.
+    const tuck = player.tucked ? MathUtils.smoothstep(player.tuckTime, 0, Math.max(tuning.falling.tuckPitchTime, 1e-3)) : 0;
+    const pitch = flying || tuck > 0 ? Math.atan2(v.y, Math.max(hSpeed, 1e-3)) : 0;
+    const pose = Math.max(ease, tuck);
     // Wall runs lean away from the wall, feet on it.
     const wallLean = player.state === 'wallrunning' ? -player.wallSide * tuning.avatar.wallRunLean : 0;
     this.lean = MathUtils.lerp(this.lean, wallLean, 1 - Math.exp(-dt * 10));
@@ -169,12 +177,12 @@ export class Avatar {
     this.root.position.copy(interp);
     this.root.rotation.set(0, 0, 0);
     this.root.rotateY(this.facing);
-    this.root.rotateX(pitch * ease);
+    this.root.rotateX(pitch * pose);
     this.root.rotateZ(-bank);
 
-    // Body: upright on foot, prone under the wing in flight.
-    this.body.rotation.x = -Math.PI / 2 * ease * 0.92;
-    this.body.position.y = MathUtils.lerp(0.85, 1.05, ease);
+    // Body: upright on foot, prone under the wing in flight (and in a tucked dive).
+    this.body.rotation.x = -Math.PI / 2 * pose * 0.92;
+    this.body.position.y = MathUtils.lerp(0.85, 1.05, pose);
 
     // Walk cycle and skid tumble; a quick stride on walls, a slow reach-and-step climbing.
     if (onWall) {
@@ -207,26 +215,39 @@ export class Avatar {
     this.body.localToWorld(neck);
     this.scarf.update(dt, neck, player.state === 'gliding' ? player.glideVelocity(new Vector3()) : player.velocity);
 
-    this.updateRope(player, ropeTarget);
+    this.updateRope(dt, player, ropeTarget);
     this.updateShadow(interp);
   }
 
-  private updateRope(player: Player, target: Vector3 | null): void {
+  private updateRope(dt: number, player: Player, target: Vector3 | null): void {
     if (!target) {
       this.rope.visible = false;
       return;
     }
     this.rope.visible = true;
+    this.ropeTime += dt;
+    const gr = tuning.grapple;
     const hand = this.tmp2.set(0, 0.5, -0.2);
     this.body.localToWorld(hand);
-    // Taut on a load, a slight droop with slack, a light wave while the rope flies out.
+    // D159: slack, the rope sags; as it tenses it straightens, warms and vibrates.
     const dist = hand.distanceTo(target);
-    const sag = player.tow ? Math.min(dist * 0.25, 0.15 + player.ropeSlack * 0.5) : Math.min(2, dist * 0.02);
+    const tension = player.ropeTension;
+    const sag = player.tow ? (1 - tension) * Math.min(gr.sagMax, (player.tow.ropeLength || dist) * gr.sagShare) : Math.min(2, dist * 0.02);
+    this.ropeWarm.setHex(tuning.avatar.ropeTautColor);
+    this.ropeMaterial.color.copy(this.ropeRest).lerp(this.ropeWarm, tension);
+    // Vibration across the rope, in the horizontal direction square to it.
+    const dx = target.x - hand.x;
+    const dz = target.z - hand.z;
+    const across = Math.hypot(dx, dz);
+    const sx = across > 1e-3 ? -dz / across : 1;
+    const sz = across > 1e-3 ? dx / across : 0;
+    const buzz = tension * tension * gr.vibrateAmplitude * Math.sin(this.ropeTime * Math.PI * 2 * gr.vibrateHz);
     for (let i = 0; i < ROPE_POINTS; i++) {
       const t = i / (ROPE_POINTS - 1);
-      this.ropePositions[i * 3] = MathUtils.lerp(hand.x, target.x, t);
-      this.ropePositions[i * 3 + 1] = MathUtils.lerp(hand.y, target.y, t) - Math.sin(Math.PI * t) * sag;
-      this.ropePositions[i * 3 + 2] = MathUtils.lerp(hand.z, target.z, t);
+      const hump = Math.sin(Math.PI * t);
+      this.ropePositions[i * 3] = MathUtils.lerp(hand.x, target.x, t) + sx * buzz * hump;
+      this.ropePositions[i * 3 + 1] = MathUtils.lerp(hand.y, target.y, t) - hump * sag;
+      this.ropePositions[i * 3 + 2] = MathUtils.lerp(hand.z, target.z, t) + sz * buzz * hump;
     }
     this.rope.geometry.attributes.position!.needsUpdate = true;
   }
@@ -416,3 +437,4 @@ function lerpAngle(a: number, b: number, t: number): number {
   if (d < -Math.PI) d += Math.PI * 2;
   return a + d * t;
 }
+

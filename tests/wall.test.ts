@@ -67,20 +67,23 @@ describe('wall running', () => {
     expect(h.player.glideSpeed).toBeGreaterThan(20);
   });
 
-  it('Space kicks off the wall: away from it and up, keeping the speed along it', () => {
+  it('Space unfurls straight off the wall: a glide at once, the speed along it kept, pushed out a little (D158)', () => {
     const h = makeHarness({ updrafts: false });
     glideAlongFace(h);
     h.run(0.3, () => h.player.state === 'wallrunning');
     const along = h.player.velocity.x;
     h.input.press('jump');
     h.run(h.dt);
-    expect(h.player.state).toBe('falling');
-    expect(h.player.velocity.z).toBeLessThan(-W.jumpOut * 0.9);
-    expect(h.player.velocity.y).toBeGreaterThan(W.jumpUp * 0.9);
-    expect(h.player.velocity.x).toBeCloseTo(along, 0);
-    // No instant re-grab of the same wall.
-    h.run(0.3);
-    expect(h.player.state).toBe('falling');
+    expect(h.player.state).toBe('gliding');
+    expect(h.player.sailOpen).toBe(1);
+    const v = h.player.glideVelocity(new Vector3());
+    // The face's outward normal is -z.
+    expect(-v.z).toBeGreaterThan(W.unfurlPush * 0.9);
+    expect(-v.z).toBeLessThan(W.unfurlPush * 1.5);
+    expect(v.x).toBeCloseTo(along, 0);
+    // No re-attach to the same wall, during the cooldown or after it.
+    h.run(W.runCooldown + 0.4, () => h.player.state === 'wallrunning');
+    expect(h.player.state).toBe('gliding');
   });
 
   it('a run slows to a stop or gravity takes over within its time limit, never sticking forever', () => {

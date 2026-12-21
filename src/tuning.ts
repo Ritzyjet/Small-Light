@@ -41,6 +41,15 @@ export const tuning = {
     terminalSpeed: 100,
     /** Horizontal air control acceleration. */
     airControl: 4,
+    /**
+     * D157: furling mid-flight starts a tucked dive (Glide Trials turns it on; the story furls into a
+     * plain fall). While tucked, gravity is multiplied and the terminal speed raised...
+     */
+    tuckDive: false,
+    tuckGravityMultiplier: 1,
+    tuckTerminalSpeed: 100,
+    /** ...and the body pitches nose-down toward the velocity over this long (s). */
+    tuckPitchTime: 0.3,
   },
 
   glide: {
@@ -96,6 +105,19 @@ export const tuning = {
     stallWobbleHz: 2.2,
     /** A wall impact that leaves less airspeed than this drops into a fall. */
     furlBelowSpeed: 6,
+    /**
+     * D157: with no input the glider holds the attitude that would balance drag at this share of
+     * cruise speed. 1 trims to cruise (the story); below 1 speed slowly bleeds unless the player
+     * dives or finds lift (Glide Trials).
+     */
+    handsOffSpeedShare: 1,
+    /** D157: banking costs speed: m/s² per radian of bank (0 = free turns). */
+    turnDragPerRad: 0,
+    /**
+     * D160: after letting go of the rope, the swing's angular velocity carries on and fades into
+     * normal control over this long (s).
+     */
+    releaseFadeTime: 0.5,
   },
 
   /** Playtest 2 (D46): wall running and a slow climb. */
@@ -130,9 +152,8 @@ export const tuning = {
     runEndSpeed: 6,
     /** No new run for this long after leaving one. */
     runCooldown: 0.35,
-    /** Space leaves a run: away from the wall and up (m/s), keeping the speed along it. */
-    jumpOut: 8,
-    jumpUp: 7,
+    /** D158: Space leaves a run straight into a glide, keeping the speed along it, pushed out this fast (m/s). */
+    unfurlPush: 3,
     /** Wind, streaks and view treat a wall run as this many times its speed. */
     rushMultiplier: 1.7,
     /** Speed toward the wall that keeps feet and hands on it. */
@@ -232,6 +253,28 @@ export const tuning = {
     glideReleaseSpeed: 12,
     /** Candidate shimmer pulses per second. */
     shimmerRate: 3,
+    /**
+     * D159: rope tension, from the distance to the anchor over the rope's length: slack below
+     * `tensionFrom`, fully tense at `tensionTo`. It straightens, warms and vibrates the rope, and
+     * raises the creak and hum.
+     */
+    tensionFrom: 0.8,
+    tensionTo: 1.0,
+    /** Sag of a slack rope as a share of its length, at most `sagMax` m. */
+    sagShare: 0.12,
+    sagMax: 6,
+    /** Vibration of a tense rope: amplitude (m) and rate (Hz). */
+    vibrateAmplitude: 0.08,
+    vibrateHz: 22,
+    /** Going taut tugs the camera this far toward the anchor (m), easing back over `tugTime` (s). */
+    tugDistance: 0.35,
+    tugTime: 0.25,
+    /** Gamepad rumble (where supported): a pulse on going taut, and a light buzz with tension. */
+    rumbleTautStrong: 0.7,
+    rumbleTautWeak: 0.5,
+    rumbleTautMs: 120,
+    rumbleTensionWeak: 0.2,
+    rumbleTensionMs: 100,
   },
 
   /** D47: the aim mote, a small light in the world where the rope would tie on (not a screen crosshair). */
@@ -665,6 +708,15 @@ export const tuning = {
     /** Streak length per m/s of speed. */
     lengthPerSpeed: 0.1,
     opacity: 0.25,
+    /**
+     * D161: streaks flow against the velocity as seen from the camera. The across-view part of that
+     * flow is scaled by this (the chase camera lags only a little behind the flight path)...
+     */
+    crossFlowGain: 2.5,
+    /** ...banking adds sideways flow (share of speed per radian of bank)... */
+    bankFlow: 0.5,
+    /** ...and the flow direction is smoothed at this rate (1/s). */
+    flowResponse: 8,
   },
 
   avatar: {
@@ -682,6 +734,8 @@ export const tuning = {
     gustParticles: 90,
     gustDuration: 1.2,
     gustSpeed: 9,
+    /** D159: the rope warms toward this color as it tenses (hemp at rest). */
+    ropeTautColor: 0xff8a3a,
   },
 
   // ───────────────────────── Activation and wake (§7) ─────────────────────────
@@ -914,6 +968,14 @@ export const tuning = {
       response: 6,
       /** Speed below which on-foot wind is silent. */
       footSilentBelow: 6,
+      /** D161: the rush pans with the sideways flow (0-1)... */
+      pan: 0.7,
+      /** ...and its band rises when the air streams up past (diving), falls when it streams down (octaves). */
+      flowOctaves: 0.6,
+      /** D157: the short rush of tucking into a dive. */
+      tuckGain: 0.4,
+      tuckDuration: 0.35,
+      tuckFreq: [400, 2200] as Range,
     },
     /** D51: rope sounds. Gains are linear; frequencies Hz as [low, high]; durations s. */
     rope: {
@@ -937,6 +999,10 @@ export const tuning = {
       humFreqHigh: 520,
       humQ: 9,
       humResponse: 8,
+      /** D159: creaks while the rope tenses, per second from the start of tension to full... */
+      creakRate: [1.5, 8] as Range,
+      /** ...rising in pitch by this many octaves; the hum's pitch follows tension the same way. */
+      creakPitchOctaves: 1,
     },
   },
 
@@ -1076,6 +1142,18 @@ export const tuning = {
   trials: {
     /** Deep-merged over `tuning` (minus this block) when the trials world loads. Empty in T1. */
     overrides: {
+      // D157: a heavier sail. Height is speed: about 9:1, no trim back to cruise, turns and pull-ups
+      // cost energy, it stalls sooner, and furling tucks into a fast dive.
+      glide: {
+        cruiseSinkRate: 2.67,
+        handsOffSpeedShare: 0.6,
+        turnDragPerRad: 4,
+        pullUpEfficiency: 0.8,
+        highSpeedDrag: 0.22,
+        minSpeed: 17,
+        stallRecoverySpeed: 19,
+      },
+      falling: { tuckDive: true, tuckGravityMultiplier: 1.8, tuckTerminalSpeed: 120 },
       superstructure: {
         // Lantern City's fog hides almost everything past ~2.5 km (D138): huge forms are drawn only that far.
         radii: { low: { huge: 2000 }, medium: { huge: 2600 }, high: { huge: 3200 } },
@@ -1497,6 +1575,10 @@ export const tuning = {
   debug: {
     /** "Glide beside the train": metres to the car's right, and above its roof. */
     besideTrainOffset: [35, 20] as Range,
+    /** D160: draws the wanderer's velocity (amber, per m/s) and angular velocity (cyan, per rad/s). */
+    flightVectors: false,
+    velocityScale: 0.15,
+    angularScale: 3,
   },
 };
 

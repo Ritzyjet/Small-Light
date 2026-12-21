@@ -22,6 +22,18 @@ export function trimAngle(): number {
   return -Math.asin(g.cruiseSinkRate / g.cruiseSpeed);
 }
 
+/**
+ * D157: the flight-path angle held with no pitch input: the one at which drag balances gravity at
+ * `handsOffSpeedShare` of cruise speed. At 1 this is the trim angle and speed settles at cruise; below
+ * 1 the glider flies flatter than trim, so above that speed it slowly loses speed.
+ */
+export function handsOffAngle(): number {
+  const g = tuning.glide;
+  if (g.handsOffSpeedShare >= 1) return trimAngle();
+  const ratio = drag(g.cruiseSpeed * Math.max(0, g.handsOffSpeedShare)) / tuning.grounded.gravity;
+  return -Math.asin(Math.min(1, ratio));
+}
+
 /** Quadratic drag coefficient that balances gravity at trim and cruise speed. */
 export function dragCoefficient(): number {
   const g = tuning.glide;

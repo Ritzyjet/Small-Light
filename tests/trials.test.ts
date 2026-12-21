@@ -112,8 +112,8 @@ describe('the trials tuning profile (D107)', () => {
     expect(() => applyProfile(copy, { glide: { notAValue: 1 } })).toThrow();
     expect(() => applyProfile(copy, { glide: 3 })).not.toThrow();
     expect(tuning.glide.maxSpeed).toBe(95);
-    // Since T2 the profile only changes how far and how the city's structure is drawn (D138), never movement.
-    expect(Object.keys(tuning.trials.overrides)).toEqual(['superstructure']);
+    // The profile changes how far the city's structure is drawn (D138) and the glider's feel (D157).
+    expect(Object.keys(tuning.trials.overrides)).toEqual(['glide', 'falling', 'superstructure']);
     expect(tuning.superstructure.radii.medium.huge).toBe(3600);
   });
 });

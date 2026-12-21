@@ -1,4 +1,4 @@
-import { AdditiveBlending, BufferAttribute, BufferGeometry, CircleGeometry, Color, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Points, PointsMaterial, RingGeometry, Vector3 } from 'three';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, CircleGeometry, Color, Group, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, Points, PointsMaterial, Quaternion, RingGeometry, Vector3 } from 'three';
 import type { Camera, Scene } from 'three';
 import type { Rng } from '../core/rng';
 import { tuning } from '../tuning';
@@ -134,8 +134,21 @@ export class SpeedStreaks {
     this.flareSpeed = Math.max(extra, this.flare > 0 ? this.flareSpeed : 0);
   }
 
-  update(dt: number, camera: Camera, rawSpeed: number, enabled: boolean): void {
+  /**
+   * D161: the direction of travel through the air in camera space (unit, smoothed). The air, and the
+   * streaks, flow the opposite way: diving streams them up past the glider, climbing down, banking
+   * sideways. The wind's pan and filter follow it too.
+   */
+  readonly flow = new Vector3(0, 0, -1);
+  private readonly flowTarget = new Vector3();
+  private readonly invView = new Quaternion();
+  private readonly axisU = new Vector3();
+  private readonly axisW = new Vector3();
+
+  /** `velocity` is the wanderer's world velocity; `bank` its bank (radians, + right). */
+  update(dt: number, camera: Camera, rawSpeed: number, enabled: boolean, velocity: Vector3, bank: number): void {
     const s = tuning.streaks;
+    this.updateFlow(dt, camera, velocity, bank);
     this.flare = Math.max(0, this.flare - dt);
     const speed = rawSpeed + (this.flare > 0 ? this.flareSpeed * Math.min(1, this.flare * 4) : 0);
     const t = enabled ? Math.min(1, Math.max(0, (speed - s.fromSpeed) / (s.fullSpeed - s.fromSpeed))) : 0;
@@ -145,19 +158,45 @@ export class SpeedStreaks {
     this.lines.position.copy(camera.position);
     this.lines.quaternion.copy(camera.quaternion);
     const len = speed * s.lengthPerSpeed;
+    // A tube of streaks around the line of travel through the camera: each starts `depth` ahead
+    // along the travel direction and streams back past, its tail pointing the way it came from.
+    const f = this.flow;
+    const u = this.axisU.set(0, 1, 0).cross(f);
+    if (u.lengthSq() < 1e-4) u.set(1, 0, 0).cross(f);
+    u.normalize();
+    const w = this.axisW.crossVectors(f, u);
     const p = this.positions;
     for (let i = 0; i < s.count; i++) {
-      // Depth runs from far ahead (-depth) toward the camera; wrap when it passes behind.
       let d = this.seeds[i * 3 + 2]! + speed * dt;
       if (d > s.depth) d -= s.depth;
       this.seeds[i * 3 + 2] = d;
       const x = this.seeds[i * 3]!;
       const y = this.seeds[i * 3 + 1]!;
-      const z = d - s.depth;
-      p[i * 6] = x; p[i * 6 + 1] = y; p[i * 6 + 2] = z;
-      p[i * 6 + 3] = x; p[i * 6 + 4] = y; p[i * 6 + 5] = z - len;
+      const a = s.depth - d;
+      const px = f.x * a + u.x * x + w.x * y;
+      const py = f.y * a + u.y * x + w.y * y;
+      const pz = f.z * a + u.z * x + w.z * y;
+      p[i * 6] = px; p[i * 6 + 1] = py; p[i * 6 + 2] = pz;
+      p[i * 6 + 3] = px + f.x * len; p[i * 6 + 4] = py + f.y * len; p[i * 6 + 5] = pz + f.z * len;
     }
     this.lines.geometry.attributes.position!.needsUpdate = true;
+  }
+
+  private updateFlow(dt: number, camera: Camera, velocity: Vector3, bank: number): void {
+    const s = tuning.streaks;
+    const speed = velocity.length();
+    const target = this.flowTarget;
+    if (speed < 0.5) {
+      target.set(0, 0, -1);
+    } else {
+      target.copy(velocity).applyQuaternion(this.invView.copy(camera.quaternion).invert());
+      target.x = target.x * s.crossFlowGain + bank * s.bankFlow * speed;
+      target.y *= s.crossFlowGain;
+      target.normalize();
+    }
+    this.flow.lerp(target, 1 - Math.exp(-s.flowResponse * dt));
+    if (this.flow.lengthSq() < 1e-6) this.flow.copy(target);
+    this.flow.normalize();
   }
 }
 

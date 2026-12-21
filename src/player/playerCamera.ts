@@ -34,11 +34,21 @@ export class PlayerCamera {
   /** 0..1: how far the camera has eased into its low-ceiling (corridor) placement (D71). */
   private lowCeiling = 0;
   private readonly hit = emptyRayHit();
+  /** D159: a brief tug toward the anchor when the rope goes taut (unit direction, seconds left). */
+  private readonly tugDir = new Vector3();
+  private tugLeft = 0;
 
   constructor(
     private readonly rig: CameraRig,
     private readonly collision: Collider,
   ) {}
+
+  /** D159: the rope went taut: tug the view toward the anchor (`dir`, any length). Off with Reduce motion. */
+  tug(dir: Vector3): void {
+    if (this.reduceMotion || dir.lengthSq() < 1e-8) return;
+    this.tugDir.copy(dir).normalize();
+    this.tugLeft = tuning.grapple.tugTime;
+  }
 
   get chasing(): boolean {
     return this.player.state === 'gliding' || this.player.state === 'towed' || this.player.state === 'wallrunning';
@@ -128,6 +138,13 @@ export class PlayerCamera {
       this.rig.camera.position.copy(this.pivot).addScaledVector(this.tmp, Math.min(dist, safe));
     } else {
       this.rig.camera.position.copy(this.pos);
+    }
+    if (this.tugLeft > 0) {
+      // Out and back: a quick sine pulse over the tug's time.
+      const gr = tuning.grapple;
+      this.tugLeft = Math.max(0, this.tugLeft - dt);
+      const k = Math.sin(Math.PI * (1 - this.tugLeft / Math.max(gr.tugTime, 1e-3)));
+      this.rig.camera.position.addScaledVector(this.tugDir, gr.tugDistance * k);
     }
     this.rig.applyRotation();
 

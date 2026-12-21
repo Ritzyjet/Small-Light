@@ -7,7 +7,7 @@ import type { Collider } from '../world/platforms';
 import { emptyContact, emptyRayHit, resetContact } from '../world/collision';
 import type { GrappleBody, Towable } from '../world/train';
 import type { UpdraftField } from '../world/updrafts';
-import { DEG, glideAcceleration, trimAngle } from './glideModel';
+import { DEG, glideAcceleration, handsOffAngle, trimAngle } from './glideModel';
 
 /**
  * The wanderer's movement (GDD 4). Physics runs at the fixed rate in local coordinates.
@@ -153,6 +153,25 @@ export class Player {
   grappleCooldown = 0;
   /** Set on release, for tests and tuning: speed right after the last tow release. */
   lastReleaseSpeed = 0;
+  /** D159: hand-to-anchor distance over rope length while tied on (0 with no rope). */
+  ropeRatio = 0;
+  /** Times the rope has gone taut (camera tug, rumble). */
+  ropeTautEvents = 0;
+  /**
+   * D160: after a release, the swing's angular velocity carried into the glide as rates (rad/s):
+   * x pitch, y heading, z bank. `releaseFade` counts down from `glide.releaseFadeTime`.
+   */
+  readonly carriedRates = new Vector3();
+  releaseFade = 0;
+  /** D160: world angular velocity of the flight direction (rad/s), for the debug overlay. */
+  readonly angularVelocity = new Vector3();
+  private readonly lastFlightDir = new Vector3();
+  private lastBank = 0;
+
+  /** D157: furled mid-flight into a tucked dive; seconds since, and dives started (for the sound). */
+  tucked = false;
+  tuckTime = 0;
+  tuckEvents = 0;
 
   stumbleTimer = 0;
   private flutterTimer = 0;
@@ -258,6 +277,9 @@ export class Player {
     this.coyote = 0;
     this.wallCooldown = 0;
     this.climbGrab = 0;
+    this.tucked = false;
+    this.releaseFade = 0;
+    this.ropeRatio = 0;
     this.clearSafeTrail();
     if (yaw !== undefined) this.heading = yaw;
   }
@@ -344,6 +366,10 @@ export class Player {
         break;
     }
     this.queuedLook.set(0, 0);
+    if (this.state !== 'falling') this.tucked = false;
+    if (this.state !== 'gliding') this.releaseFade = 0;
+    if (this.state !== 'towed') this.ropeRatio = 0;
+    this.measureAngularVelocity(dt);
 
     // Grapple (D8, D40): every press fires the rope, from any state but recovery.
     if (input.consumePressed('grapple') && this.state !== 'recovering' && this.state !== 'towed' && this.grappleCooldown <= 0 && this.shot?.phase !== 'out') {
@@ -354,7 +380,7 @@ export class Player {
     // Sail animation follows the state.
     const sailTarget = this.unfurling || this.state === 'gliding' || this.state === 'towed' ? 1 : 0;
     const rate = dt / tuning.glide.unfurlTime;
-    this.sailOpen = MathUtils.clamp(this.sailOpen + (sailTarget > this.sailOpen ? rate : -rate), 0, 1);
+    this.sailOpen = MathUtils.clamp(this.sailOpen + MathUtils.clamp(sailTarget - this.sailOpen, -rate, rate), 0, 1);
   }
 
   // ───────────────────────── Grounded ─────────────────────────
@@ -520,13 +546,16 @@ export class Player {
     v.x += (fx * input.move.y + rx * input.move.x) * f.airControl * dt;
     v.z += (fz * input.move.y + rz * input.move.x) * f.airControl * dt;
 
-    // Gravity with quadratic drag toward terminal speed, then a hard cap.
-    const g = tuning.grounded.gravity;
+    // Gravity with quadratic drag toward terminal speed, then a hard cap. D157: a tucked dive falls
+    // harder and faster; the drag acts on the whole velocity, so the path steepens and keeps its run.
+    if (this.tucked) this.tuckTime += dt;
+    const g = tuning.grounded.gravity * (this.tucked ? f.tuckGravityMultiplier : 1);
+    const terminal = this.tucked ? f.tuckTerminalSpeed : f.terminalSpeed;
     v.y -= g * dt;
     const speed = v.length();
-    const k = g / (f.terminalSpeed * f.terminalSpeed);
+    const k = g / (terminal * terminal);
     if (speed > 0) v.multiplyScalar(Math.max(0, 1 - k * speed * dt));
-    if (v.length() > f.terminalSpeed) v.setLength(f.terminalSpeed);
+    if (v.length() > terminal) v.setLength(terminal);
 
     // M1.5: the deep draft brakes a fall while the sail opens.
     if (this.draftLift > 0) v.y = Math.min(v.y + this.draftLift * dt * tuning.deepDraft.fallBrake, Math.max(v.y, this.draftLift));
@@ -588,6 +617,14 @@ export class Player {
     this.flutterSink = 0;
   }
 
+  /** D161: velocity through the world, including updraft lift and stall sag while gliding. */
+  flightVelocity(out: Vector3): Vector3 {
+    if (this.state !== 'gliding') return out.copy(this.velocity);
+    this.glideVelocity(out);
+    out.y += this.air + this.stallSink + this.flutterSink;
+    return out;
+  }
+
   /** World velocity implied by the glide state (excluding wind). */
   glideVelocity(out: Vector3): Vector3 {
     const c = Math.cos(this.glidePitch);
@@ -597,12 +634,17 @@ export class Player {
   private stepGliding(dt: number, input: ControlInput): void {
     const gl = tuning.glide;
     if (input.consumePressed('jump')) {
-      // Furl: drop into a fall carrying the current velocity.
+      // Furl: drop into a fall carrying the current velocity; in trials a tucked dive (D157).
       this.glideVelocity(this.velocity);
       this.velocity.y += this.stallSink;
       this.stallSink = 0;
       this.state = 'falling';
       this.unfurling = false;
+      if (tuning.falling.tuckDive) {
+        this.tucked = true;
+        this.tuckTime = 0;
+        this.tuckEvents++;
+      }
       return;
     }
     const maxDown = gl.maxDivePitchDeg * DEG;
@@ -651,12 +693,23 @@ export class Player {
    */
   private steerGlide(dt: number, input: ControlInput, tethered: boolean): void {
     const gl = tuning.glide;
-    const trim = trimAngle();
+    const trim = handsOffAngle();
     const maxDown = gl.maxDivePitchDeg * DEG;
     const maxUp = gl.maxClimbPitchDeg * DEG;
+    // D160: just after a release the swing's rotation carries on, and control fades in (w: 0 to 1).
+    let w = 1;
+    if (!tethered && this.releaseFade > 0) {
+      const fade = Math.max(gl.releaseFadeTime, 1e-6);
+      w = MathUtils.smoothstep(1 - this.releaseFade / fade, 0, 1);
+      this.releaseFade = Math.max(0, this.releaseFade - dt);
+      const carry = (1 - w) * dt;
+      this.glidePitch = MathUtils.clamp(this.glidePitch + this.carriedRates.x * carry, -RELEASE_PITCH_MAX, RELEASE_PITCH_MAX);
+      this.heading += this.carriedRates.y * carry;
+      this.bank = MathUtils.clamp(this.bank + this.carriedRates.z * carry, -gl.bankLimitDeg * DEG, gl.bankLimitDeg * DEG);
+    }
 
     // Mouse: X turns directly (with auto-roll), Y sets a held pitch offset.
-    this.heading -= this.queuedLook.x * gl.mouseYawGain;
+    this.heading -= this.queuedLook.x * gl.mouseYawGain * w;
     this.mouseYawRate = MathUtils.lerp(this.mouseYawRate, (this.queuedLook.x * gl.mouseYawGain) / dt, 1 - Math.exp(-dt * 10));
     this.mousePitch = MathUtils.clamp(this.mousePitch + this.queuedLook.y * gl.mousePitchGain, maxDown - trim, maxUp - trim);
 
@@ -692,7 +745,7 @@ export class Player {
       this.glidePitch = MathUtils.clamp(this.glidePitch + rate * dt + this.queuedLook.y * gl.mousePitchGain, -Math.PI / 2, Math.PI / 2);
     } else {
       const maxStep = pitchRate * DEG * dt;
-      this.glidePitch += MathUtils.clamp(target - this.glidePitch, -maxStep, maxStep);
+      this.glidePitch += MathUtils.clamp(target - this.glidePitch, -maxStep, maxStep) * w;
     }
 
     // Bank: keys / stick set a bank angle and the turn rate follows from it (coordinated turn).
@@ -700,13 +753,14 @@ export class Player {
     const bankLimit = gl.bankLimitDeg * DEG;
     const maxBankStep = gl.bankRateDeg * DEG * dt;
     this.keyBank += MathUtils.clamp(input.move.x * bankLimit - this.keyBank, -maxBankStep, maxBankStep);
-    this.heading -= ((tuning.grounded.gravity * Math.tan(this.keyBank)) / Math.max(this.glideSpeed, gl.minSpeed)) * dt;
+    this.heading -= ((tuning.grounded.gravity * Math.tan(this.keyBank)) / Math.max(this.glideSpeed, gl.minSpeed)) * dt * w;
     const wobble = this.stalled ? Math.sin(this.stallTime * Math.PI * 2 * gl.stallWobbleHz) * gl.stallWobbleDeg * DEG : 0;
     const rollTarget = MathUtils.clamp(this.keyBank + this.mouseYawRate * gl.autoRollGain + wobble, -bankLimit, bankLimit);
-    this.bank += MathUtils.clamp(rollTarget - this.bank, -maxBankStep, maxBankStep);
+    this.bank += MathUtils.clamp(rollTarget - this.bank, -maxBankStep, maxBankStep) * w;
 
-    // Energy: altitude ↔ speed.
+    // Energy: altitude ↔ speed. D157: banking costs speed in proportion to the bank angle.
     this.glideSpeed += glideAcceleration(this.glideSpeed, this.glidePitch) * dt;
+    if (!tethered) this.glideSpeed -= gl.turnDragPerRad * Math.abs(this.bank) * dt;
     if (tethered) {
       // The rope, not the sail, sets the top speed while tied on.
       this.glideSpeed = MathUtils.clamp(this.glideSpeed, 0, tuning.grapple.releaseSpeedCap);
@@ -779,10 +833,15 @@ export class Player {
     const v = this.velocity;
     const n = this.wallNormal;
     if (input.consumePressed('jump')) {
-      // Kick off: away from the wall and up, keeping the run's speed. Space again unfurls.
-      v.addScaledVector(n, w.jumpOut);
-      v.y = Math.max(v.y, 0) + w.jumpUp;
+      // D158: Space unfurls straight off the wall: the run's speed along it, a small push out so
+      // the sail does not run straight back on, and the sail open at once.
+      const along = v.x * n.x + v.z * n.z;
+      v.x -= n.x * along;
+      v.z -= n.z * along;
+      v.addScaledVector(n, w.unfurlPush);
       this.leaveWall();
+      this.enterGlide(v, this.heading);
+      this.sailOpen = 1;
       return;
     }
     this.wallTime += dt;
@@ -917,11 +976,11 @@ export class Player {
     return null;
   }
 
-  /** Slack in the rope (m): 0 when taut. Drives the rope's sag. */
-  get ropeSlack(): number {
+  /** D159: rope tension 0-1 from distance over length (slack below `tensionFrom`, full at `tensionTo`). */
+  get ropeTension(): number {
     if (!this.tow) return 0;
-    const end = this.tow.target.getPoint(this.tmp3);
-    return Math.max(0, this.tow.ropeLength - end.distanceTo(this.hand(this.tmp2)));
+    const gr = tuning.grapple;
+    return MathUtils.smoothstep(this.ropeRatio, gr.tensionFrom, Math.max(gr.tensionTo, gr.tensionFrom + 1e-3));
   }
 
   /**
@@ -1153,7 +1212,10 @@ export class Player {
     // Never lands while tied on: skims along the ground and walls instead.
     if (this.contact.grounded) this.slideAlong(v, this.contact.groundNormal);
     if (this.contact.wallHit) this.slideAlong(v, this.contact.wallNormal);
+    const wasTaut = this.ropeTaut;
     this.constrainRope(point, targetVel, tow.ropeLength, moving, dt);
+    if (this.ropeTaut && !wasTaut) this.ropeTautEvents++;
+    this.ropeRatio = point.distanceTo(this.hand(this.tmp2)) / Math.max(tow.ropeLength, 1e-6);
     this.glideFromVelocity(v, 0);
     input.consumePressed('jump');
   }
@@ -1216,6 +1278,24 @@ export class Player {
     const gr = tuning.grapple;
     const v = this.velocity;
     const moving = this.tow !== null && this.tow.target.kind !== 'anchor';
+    // D160: the sling. On a taut rope the velocity (relative to the target) is the swing's tangent:
+    // nothing is left heading away from the anchor. The swing's angular velocity is r × v / |r|².
+    const omega = RELEASE_OMEGA.set(0, 0, 0);
+    if (this.tow) {
+      const r = RELEASE_R.subVectors(this.hand(this.tmp2), this.tow.target.getPoint(this.tmp3));
+      const rel = RELEASE_REL.subVectors(v, targetVel);
+      const r2 = r.lengthSq();
+      if (r2 > 1e-6) {
+        if (this.ropeTaut) {
+          const out = rel.dot(r) / r2;
+          if (out > 0) {
+            v.addScaledVector(r, -out);
+            rel.addScaledVector(r, -out);
+          }
+        }
+        omega.crossVectors(r, rel).multiplyScalar(1 / r2);
+      }
+    }
     if (bonus && moving) {
       const vy = targetVel.y < 0 ? targetVel.y * gr.slingshotDownward : targetVel.y;
       v.x += targetVel.x * gr.slingshotFraction;
@@ -1232,15 +1312,52 @@ export class Player {
       const gl = tuning.glide;
       this.state = 'gliding';
       this.glideFromVelocity(v, gl.minimumAirspeed);
-      this.glidePitch = MathUtils.clamp(this.glidePitch, gl.maxDivePitchDeg * DEG, gl.maxClimbPitchDeg * DEG);
+      // D160: no clamp to the glide's pitch limits here: a steep sling keeps its true attitude, and
+      // control (which keeps to the limits) fades in over the release fade.
+      this.glidePitch = MathUtils.clamp(this.glidePitch, -RELEASE_PITCH_MAX, RELEASE_PITCH_MAX);
       this.stalled = this.glideSpeed < gl.minSpeed;
       this.stallTime = 0;
       this.stallSink = 0;
       this.lastReleaseSpeed = this.glideSpeed;
+      // D160: attitude straight from the velocity (above), and the swing's rotation carried on.
+      this.mousePitch = 0;
+      this.carryRates(omega);
+      this.releaseFade = gl.releaseFadeTime;
     } else {
       this.state = 'falling';
       this.lastReleaseSpeed = v.length();
     }
+  }
+
+  /** D160: turns an angular velocity into the glide's pitch, heading and bank rates. */
+  private carryRates(omega: Vector3): void {
+    const d = this.glideVelocity(this.tmp).normalize();
+    const dd = this.tmp2.crossVectors(omega, d);
+    const h2 = d.x * d.x + d.z * d.z;
+    const pitchRate = dd.y / Math.max(Math.sqrt(h2), 0.1);
+    const yawRate = h2 > 1e-4 ? (d.z * dd.x - d.x * dd.z) / h2 : 0;
+    this.carriedRates.set(pitchRate, yawRate, omega.dot(d));
+  }
+
+  /** D160: the flight direction's turn rate plus the bank's roll rate, as a world vector (debug). */
+  private measureAngularVelocity(dt: number): void {
+    const dir = this.state === 'gliding' ? this.glideVelocity(this.tmp) : this.tmp.copy(this.velocity);
+    const len = dir.length();
+    const flying = this.state === 'gliding' || this.state === 'towed';
+    if (len < 0.5 || dt <= 0) {
+      this.angularVelocity.set(0, 0, 0);
+      this.lastFlightDir.set(0, 0, 0);
+      this.lastBank = this.bank;
+      return;
+    }
+    dir.multiplyScalar(1 / len);
+    if (this.lastFlightDir.lengthSq() > 0) {
+      const turn = this.tmp2.crossVectors(this.lastFlightDir, dir).multiplyScalar(1 / dt);
+      if (flying) turn.addScaledVector(dir, (this.bank - this.lastBank) / dt);
+      this.angularVelocity.lerp(turn, 1 - Math.exp(-dt * 20));
+    }
+    this.lastFlightDir.copy(dir);
+    this.lastBank = this.bank;
   }
 
   // ───────────────────────── Deep draft (M1.5, D99) ─────────────────────────
@@ -1429,6 +1546,11 @@ const SAFE_TRAIL_MAX = 64;
 const SUB_CONTACT = emptyContact();
 const ROPE_CONTACT = emptyContact();
 const ROPE_OUT = new Vector3();
+const RELEASE_OMEGA = new Vector3();
+/** D160: a release keeps its pitch up to just short of vertical (where heading is lost). */
+const RELEASE_PITCH_MAX = 89 * DEG;
+const RELEASE_R = new Vector3();
+const RELEASE_REL = new Vector3();
 const ROPE_PULL = new Vector3();
 const TOW_VEL = new Vector3();
 const TOW_POINT = new Vector3();
