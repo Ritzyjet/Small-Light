@@ -11,6 +11,7 @@ export class WakeSounds {
   private readonly humOsc: OscillatorNode;
   private readonly humGain: GainNode;
   private lastSwell = -Infinity;
+  private swellEnd = -Infinity;
 
   constructor(
     private readonly ctx: AudioContext,
@@ -34,49 +35,56 @@ export class WakeSounds {
     this.humGain.gain.setTargetAtTime(charge > 0 ? w.humGain * (0.3 + 0.7 * charge) : 0, t, 0.08);
   }
 
-  /** A node wakes: a deep thump, and the swell if one is allowed. */
-  wake(): void {
+  /** A node wakes: a deep thump, and the swell (if one is allowed) building for `buildTime` seconds. */
+  wake(buildTime = 0): void {
     const w = tuning.audio.wake;
     const t = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(w.wakeThumpFreq * 2, t);
-    osc.frequency.exponentialRampToValueAtTime(w.wakeThumpFreq, t + 0.4);
+    osc.frequency.exponentialRampToValueAtTime(w.wakeThumpFreq, t + 0.5);
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(w.wakeThumpGain, t);
     g.gain.exponentialRampToValueAtTime(1e-4, t + w.wakeThumpDuration);
     osc.connect(g).connect(this.out);
     osc.start(t);
     osc.stop(t + w.wakeThumpDuration);
-    this.swell();
+    this.swell(buildTime);
   }
 
-  /** GDD 11: rare and never overlapping. Returns whether it played. */
-  swell(): boolean {
+  /** GDD 11: rare and never overlapping. Grows over max(swellAttack, buildTime). Returns whether it played. */
+  swell(buildTime = 0): boolean {
     const w = tuning.audio.wake;
     const t = this.ctx.currentTime;
-    const length = w.swellAttack + w.swellRelease;
-    if (t - this.lastSwell < Math.max(tuning.audio.minSwellInterval, length)) return false;
+    const attack = Math.max(w.swellAttack, buildTime);
+    const peak = t + attack;
+    const end = peak + w.swellHold + w.swellRelease;
+    if (t < this.swellEnd || t - this.lastSwell < tuning.audio.minSwellInterval) return false;
     this.lastSwell = t;
+    this.swellEnd = end;
     const g = this.ctx.createGain();
+    // Slow at first, then gathering: an exponential-feeling build without a click at the start.
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(w.swellGain, t + w.swellAttack);
-    g.gain.linearRampToValueAtTime(0, t + length);
+    g.gain.linearRampToValueAtTime(w.swellGain * 0.15, t + attack * 0.5);
+    g.gain.linearRampToValueAtTime(w.swellGain, peak);
+    g.gain.setValueAtTime(w.swellGain, peak + w.swellHold);
+    g.gain.linearRampToValueAtTime(0, end);
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(300, t);
-    filter.frequency.linearRampToValueAtTime(1800, t + w.swellAttack);
-    filter.frequency.linearRampToValueAtTime(400, t + length);
+    filter.frequency.setValueAtTime(w.swellFilter[0], t);
+    filter.frequency.exponentialRampToValueAtTime(w.swellFilter[1], peak);
+    filter.frequency.setValueAtTime(w.swellFilter[1], peak + w.swellHold);
+    filter.frequency.exponentialRampToValueAtTime(w.swellFilter[0], end);
     filter.connect(g).connect(this.out);
     for (const f of w.swellChord) {
-      for (const detune of [-6, 6]) {
+      for (const detune of [-7, 0, 7]) {
         const o = this.ctx.createOscillator();
-        o.type = 'sawtooth';
+        o.type = f < 80 ? 'sine' : 'sawtooth';
         o.frequency.value = f;
         o.detune.value = detune;
         o.connect(filter);
         o.start(t);
-        o.stop(t + length);
+        o.stop(end);
       }
     }
     return true;

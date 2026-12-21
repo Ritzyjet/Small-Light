@@ -230,7 +230,8 @@ async function main(): Promise<void> {
   let rope: RopeSounds | null = null;
   let wakeSounds: WakeSounds | null = null;
   wake.events = {
-    onActivate: () => wakeSounds?.wake(),
+    // The swell builds for as long as the wave travels to its radius.
+    onActivate: (n) => wakeSounds?.wake(n.wakeRadius / tuning.activation.waveSpeed),
     onEcho: (v) => wakeSounds?.echo(v.center.distanceTo(cameraAbs)),
   };
   const heard = { shots: 0, ties: 0, releases: 0 };

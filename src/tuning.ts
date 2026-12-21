@@ -569,13 +569,20 @@ export const tuning = {
       humFreq: [70, 140] as Range,
       humGain: 0.12,
       wakeThumpFreq: 55,
-      wakeThumpGain: 0.35,
-      wakeThumpDuration: 2.5,
-      /** Swell: a slow pad chord (Hz), its loudness, attack and release (s). */
-      swellChord: [110, 164.8, 220, 277.2],
-      swellGain: 0.09,
-      swellAttack: 3,
-      swellRelease: 9,
+      wakeThumpGain: 0.55,
+      wakeThumpDuration: 4,
+      /**
+       * Swell (playtest M2: bigger, slower to grow): a pad chord (Hz) with a sub-octave bass under it.
+       * It builds for as long as the wave travels (wakeRadius / waveSpeed), at least swellAttack,
+       * holds, then releases.
+       */
+      swellChord: [55, 110, 164.8, 220, 277.2, 329.6],
+      swellGain: 0.2,
+      swellAttack: 6,
+      swellHold: 2,
+      swellRelease: 14,
+      /** The filter opens from this to this (Hz) as the swell builds: it brightens as it grows. */
+      swellFilter: [200, 2600] as Range,
       /** A distant echo: a soft low chime, quieter the farther it is. */
       echoFreq: 196,
       echoGain: 0.08,
