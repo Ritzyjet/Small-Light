@@ -1,5 +1,4 @@
-import { MathUtils } from 'three';
-import type { Vector3 } from 'three';
+import { MathUtils, Vector3 } from 'three';
 import type { FloatingOrigin } from '../core/floatingOrigin';
 import { tuning } from '../tuning';
 import type { UpdraftDef } from './district';
@@ -11,11 +10,33 @@ import type { UpdraftDef } from './district';
  */
 export class UpdraftField {
   enabled = true;
+  /** Furnace columns' strength (0..1), eased toward how fully their valve's wave covers them (M4). */
+  readonly strength = new Map<UpdraftDef, number>();
 
   constructor(
     readonly defs: readonly UpdraftDef[],
     private readonly origin: FloatingOrigin,
   ) {}
+
+  /** How strongly a column blows (0..1): always fully, unless it waits on a node. */
+  strengthOf(d: UpdraftDef): number {
+    return d.node ? (this.strength.get(d) ?? 0) : 1;
+  }
+
+  /**
+   * Furnace columns start as their valve's wave reaches the base, and come up to strength over
+   * `updraft.wakeRamp` seconds (M4; GDD 7: a valve starts flows and updrafts).
+   */
+  gate(wake: { nodeCoverage(id: string, point: Vector3, time: number): number }, time: number, dt: number): void {
+    const k = 1 - Math.exp(-dt / tuning.updraft.wakeRamp);
+    for (const d of this.defs) {
+      if (!d.node) continue;
+      GATE_POINT.set(...d.base);
+      const target = wake.nodeCoverage(d.node, GATE_POINT, time);
+      const s = this.strength.get(d) ?? 0;
+      this.strength.set(d, s + (target - s) * k);
+    }
+  }
 
   /** Upward air speed (m/s) at a local position. */
   sample(local: Vector3): number {
@@ -34,8 +55,10 @@ export class UpdraftField {
       if (r > d.radius) continue;
       const radial = 1 - MathUtils.smoothstep(r, d.radius * (1 - edge), d.radius);
       const vertical = 1 - MathUtils.smoothstep(h, d.height * (1 - top), d.height);
-      best = Math.max(best, d.speed * radial * vertical);
+      best = Math.max(best, d.speed * radial * vertical * this.strengthOf(d));
     }
     return best;
   }
 }
+
+const GATE_POINT = new Vector3();

@@ -172,7 +172,7 @@ describe('Dark Hull (D1)', () => {
     w.input.move.set(0, 0);
     expect(out).toBe(true);
     expect(w.doors.opened).toEqual(['hull-small-door']);
-    expect(w.world.closedDoors.size).toBe(0);
+    expect(w.world.closedDoors.has('hull-small-door')).toBe(false);
     expect(w.player.state).toBe('grounded');
     expect(w.abs().y).toBeCloseTo(HULL_FLOOR, 0);
     // Through the door the camera is in the Hall's district (its mood takes over).
@@ -334,6 +334,6 @@ describe('the well (D68)', () => {
     const w = makeWell();
     const doors = new Doors(darkHull.doors!, (id) => w.world.openDoor(id), loadSave('s', st)!.openedDoors);
     expect(doors.opened).toEqual(['hull-small-door']);
-    expect(w.world.closedDoors.size).toBe(0);
+    expect(w.world.closedDoors.has('hull-small-door')).toBe(false);
   });
 });

@@ -146,6 +146,11 @@ export interface UpdraftDef {
   height: number;
   /** Upward air speed at the core, m/s. */
   speed: number;
+  /**
+   * A furnace column (M4): still until this node wakes, then rising as its wave reaches the base
+   * (GDD 7: a valve starts flows and updrafts).
+   */
+  node?: string;
 }
 
 /**
@@ -166,7 +171,9 @@ export interface TrainDef {
 }
 
 /** A far landmark impostor (GDD 5, technique 1). */
-export interface LandmarkDef {
+export type LandmarkDef = RingLandmarkDef | SpireLandmarkDef | LampLandmarkDef;
+
+export interface RingLandmarkDef {
   kind: 'ring';
   center: Vec3;
   radius: number;
@@ -175,6 +182,72 @@ export interface LandmarkDef {
   /** Degrees per second. */
   spinRate: number;
   color: Vec3;
+}
+
+/** A pale spire very far away (the Heart, seen from the Foundry). `center` is its base. */
+export interface SpireLandmarkDef {
+  kind: 'spire';
+  center: Vec3;
+  radius: number;
+  height: number;
+  color: Vec3;
+}
+
+/** A vast lamp hanging in the dark, unlit (GDD 6, D2). */
+export interface LampLandmarkDef {
+  kind: 'lamp';
+  center: Vec3;
+  radius: number;
+  color: Vec3;
+}
+
+/**
+ * A moving platform (M4, GDD 6 D2): a box that travels back and forth along a path at a steady
+ * speed (eased at the ends) and pauses at each end. It can be stood on, and carries the wanderer.
+ */
+export interface PlatformDef {
+  id: string;
+  size: Vec3;
+  /** Box centers along the way; it runs to the last and back. */
+  path: Vec3[];
+  /** Average speed along the path, m/s. */
+  speed: number;
+  /** Seconds it rests at each end. */
+  pause: number;
+  /** Start offset as a share of the full cycle (0..1). */
+  phase: number;
+  material: SolidMaterial;
+}
+
+/**
+ * GDD 6 D2: a line making bombers for no one. Identical hulls hang from a rail, ride it from the
+ * assembly housing to the end, and fall away into the void; new ones keep coming, forever.
+ */
+export interface BomberLineDef {
+  id: string;
+  /** The rail, as straight runs between these points (absolute). */
+  rail: Vec3[];
+  /** Hull speed along the rail, m/s. */
+  speed: number;
+  /** Seconds between hulls. */
+  interval: number;
+  /** How far along the rail a hull is still inside the assembly housing (not grappleable). */
+  housing: number;
+  /** Rail to hull center, m. */
+  hang: number;
+  /** Vast doors the hulls pass out through: they part for each one. */
+  doors?: { center: Vec3; width: number; height: number; thickness: number };
+}
+
+/** Rows of identical, dust-free bombers parked in a hangar (GDD 6 D2). Visual only. */
+export interface BomberRowsDef {
+  /** Center of the first bomber. */
+  origin: Vec3;
+  /** Bombers along x, tiers up y, racks along z. */
+  count: [x: number, y: number, z: number];
+  step: Vec3;
+  /** Heading of every bomber (0: nose toward +z). Alternate racks face the other way. */
+  yawDeg: number;
 }
 
 /**
@@ -377,6 +450,9 @@ export interface DistrictDef {
   lighting?: LightingOverride;
   /** The mood once the district's nodes have woken, blended in as their waves cross it. */
   lightingAwake?: LightingOverride;
+  platforms?: PlatformDef[];
+  bomberLines?: BomberLineDef[];
+  bomberRows?: BomberRowsDef[];
   /** D1: the Dark Hull never wakes; its surfaces ignore the wake entirely (no wave edge passes through). */
   neverWakes?: boolean;
   teleports: TeleportDef[];

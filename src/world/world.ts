@@ -9,6 +9,9 @@ import type { DistrictPhysics } from './districtPhysics';
 import type { Towable, Train } from './train';
 import { UpdraftField } from './updrafts';
 import type { Mover } from './movers';
+import type { BomberLine } from './bomberLine';
+import { CompoundCollider } from './platforms';
+import type { Collider, Platform } from './platforms';
 
 /**
  * One continuous structure (GDD 5): the districts loaded together, sharing one collision, one set of
@@ -27,7 +30,15 @@ export interface World {
   def: WorldDef;
   districts: DistrictPhysics[];
   colliderAnchor: Object3D;
+  /** Static geometry only (the camera, chalk and aim use it). */
   collision: CollisionWorld;
+  /**
+   * What the wanderer collides with: static geometry plus moving platforms (M4). It remembers the
+   * platform last stood on, so `carry` can move the wanderer with it.
+   */
+  collider: Collider & CompoundCollider;
+  platforms: Platform[];
+  bomberLines: BomberLine[];
   updrafts: UpdraftField;
   trains: Train[];
   movers: Mover[];
@@ -60,6 +71,8 @@ export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng): Wor
   const colliderAnchor = collision === districts[0]?.collision ? districts[0].colliderAnchor : anchor;
 
   const trains = districts.flatMap((d) => d.trains);
+  const platforms = districts.flatMap((d) => d.platforms);
+  const bomberLines = districts.flatMap((d) => d.bomberLines);
   const movers = districts.flatMap((d) => d.movers);
   const min = new Vector3(Infinity, Infinity, Infinity);
   const max = new Vector3(-Infinity, -Infinity, -Infinity);
@@ -73,13 +86,16 @@ export function buildWorld(def: WorldDef, origin: FloatingOrigin, rng: Rng): Wor
     districts,
     colliderAnchor,
     collision,
+    collider: new CompoundCollider(collision, platforms, origin),
+    platforms,
+    bomberLines,
     updrafts: new UpdraftField(
       def.districts.flatMap((d) => d.updrafts),
       origin,
     ),
     trains,
     movers,
-    towables: [...trains.flatMap((t) => t.cars), ...movers],
+    towables: districts.flatMap((d) => d.towables),
     boundsMin: min,
     boundsMax: max,
     teleports: def.districts.flatMap((d) => d.teleports),

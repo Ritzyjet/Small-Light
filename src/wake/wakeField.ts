@@ -33,6 +33,11 @@ export interface WakeVolume {
   complete: boolean;
   /** Set once the wave has started (echo arrived). */
   started: boolean;
+  /**
+   * D81: a node's wave wakes only its own district's surfaces (1-based district; 0 = any). Echoes
+   * are deliberate long-range answers and light whatever they reach.
+   */
+  district: number;
 }
 
 /** Current radius of a wave at `time`, or -1 before it starts. Grows at waveSpeed, then holds. */
@@ -93,8 +98,14 @@ export class WakeField {
   /** CPU time of the last `update` (ms), for the debug overlay. */
   lastUpdateMs = 0;
 
-  /** `def`: a district, or every node of a world's districts (M3). */
-  constructor(def: Pick<DistrictDef, 'nodes'>) {
+  /**
+   * `def`: a district, or every node of a world's districts (M3). `districtOf` gives a node's
+   * 1-based district (D81: its wave lights only that district); without it waves light everything.
+   */
+  constructor(
+    def: Pick<DistrictDef, 'nodes'>,
+    private readonly districtOf: (nodeId: string) => number = () => 0,
+  ) {
     this.nodes = def.nodes ?? [];
     this.flags = new Float32Array(tuning.wake.maxGroups);
     let group = 1;
@@ -106,6 +117,17 @@ export class WakeField {
   /** Share of this district's nodes that are awake (D12: the district's wake state). */
   get districtWake(): number {
     return this.nodes.length === 0 ? 0 : this.activated.size / this.nodes.length;
+  }
+
+  /**
+   * How fully a node's own wave covers an absolute point right now (0..1), whether or not it is
+   * among the uploaded volumes. Furnace updrafts start as their valve's wave reaches them (M4).
+   */
+  nodeCoverage(id: string, point: Vector3, time: number): number {
+    const v = this.volumes.find((w) => w.kind === 'wave' && w.nodeId === id);
+    if (!v) return 0;
+    const r = waveRadius(v, time);
+    return r < 0 ? 0 : coverage(point.distanceTo(v.center), r);
   }
 
   /** How far a node's own wave has grown (0..1): 0 while dormant, 1 once it has crossed its radius. */
@@ -132,10 +154,11 @@ export class WakeField {
    * wave covers the whole prop fully (inside its radius less the soft front), else 0. Props that no
    * single wave covers (floors, walls) wake through the live wave volumes only.
    */
-  groupForProp(center: Vector3, boundRadius: number): number {
+  groupForProp(center: Vector3, boundRadius: number, nodeIds?: ReadonlySet<string>): number {
     let best = 0;
     let bestDistance = Infinity;
     for (const n of this.nodes) {
+      if (nodeIds && !nodeIds.has(n.id)) continue;
       const d = center.distanceTo(tmp.set(...n.position));
       if (d + boundRadius <= n.wakeRadius - tuning.wake.frontWidth && d < bestDistance) {
         best = this.nodeGroup(n.id);
@@ -156,7 +179,7 @@ export class WakeField {
     this.activated.add(id);
     const center = new Vector3(...node.position);
     const start = instant ? -Infinity : time;
-    this.volumes.push({ id, kind: 'wave', nodeId: id, center, radius: node.wakeRadius, start, group: this.nodeGroup(id), complete: false, started: false });
+    this.volumes.push({ id, kind: 'wave', nodeId: id, center, radius: node.wakeRadius, start, group: this.nodeGroup(id), complete: false, started: false, district: this.districtOf(id) });
     node.echoes.forEach((e, i) => {
       const at = new Vector3(...e.position);
       const delay = at.distanceTo(center) / tuning.activation.echoSpeed;
@@ -170,6 +193,7 @@ export class WakeField {
         group: this.echoGroup(id, i),
         complete: false,
         started: false,
+        district: 0,
       });
     });
     this.sortTimer = Infinity;
@@ -223,10 +247,11 @@ export class WakeField {
    * (0: none): the prop's flag, or the strongest coverage of any uploaded wave. Also returns the
    * front glow. Used by tests and by CPU-side props (node cores, echo lamps).
    */
-  wakeAt(point: Vector3, time: number, group = 0, out = { wake: 0, edge: 0 }): { wake: number; edge: number } {
+  wakeAt(point: Vector3, time: number, group = 0, out = { wake: 0, edge: 0 }, district = 0): { wake: number; edge: number } {
     let wake = group > 0 ? (this.flags[group] ?? 0) : 0;
     let edge = 0;
     for (const v of this.uploaded) {
+      if (district > 0 && v.district > 0 && v.district !== district) continue;
       const r = waveRadius(v, time);
       if (r < 0) continue;
       const d = point.distanceTo(v.center);

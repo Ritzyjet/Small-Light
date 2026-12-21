@@ -24,6 +24,8 @@ const shared = {
   /** Precomputed per volume (D61): x = radius², y = (radius − front)² (fully awake inside), z = edge strength. */
   wakeShells: { value: Array.from({ length: MAX_VOLUMES }, () => new Vector4()) },
   wakeCount: { value: 0 },
+  /** D81: each volume's 1-based district (0: lights any). */
+  wakeVolumeDistrict: { value: new Array<number>(MAX_VOLUMES).fill(0) },
   wakeFlags: { value: new Array<number>(MAX_GROUPS).fill(0) },
   wakeFront: { value: tuning.wake.frontWidth },
   wakeEdgeColor: { value: new Color() },
@@ -36,6 +38,8 @@ export interface WakeLook {
   awake: Color;
   /** Self-glow added once awake (HDR allowed). Defaults to awake × wake.awakeEmissive. */
   awakeEmissive?: Color;
+  /** D81: the material's 1-based district; only its own district's waves (and any echo) reach it. 0: all. */
+  district?: number;
 }
 
 const VERTEX_HEAD = /* glsl */ `
@@ -61,6 +65,8 @@ const FRAGMENT_HEAD = /* glsl */ `
 uniform vec4 wakeVolumes[ WAKE_MAX_VOLUMES ];
 uniform vec4 wakeShells[ WAKE_MAX_VOLUMES ];
 uniform int wakeCount;
+uniform float wakeVolumeDistrict[ WAKE_MAX_VOLUMES ];
+uniform float wakeDistrict;
 uniform float wakeFlags[ WAKE_MAX_GROUPS ];
 uniform float wakeFront;
 uniform vec3 wakeEdgeColor;
@@ -79,6 +85,8 @@ float smallLightWake( out float edge ) {
   // square root and smoothsteps. (Log depth turns off early-z, so every layer runs this loop.)
   for ( int i = 0; i < WAKE_MAX_VOLUMES; i ++ ) {
     if ( i >= wakeCount ) break;
+    float vd = wakeVolumeDistrict[ i ];
+    if ( vd > 0.5 && wakeDistrict > 0.5 && abs( vd - wakeDistrict ) > 0.5 ) continue;
     vec4 v = wakeVolumes[ i ];
     vec4 s = wakeShells[ i ];
     vec3 dv = vWakePos - v.xyz;
@@ -109,6 +117,7 @@ export function applyWake<T extends MeshStandardMaterial | MeshBasicMaterial>(ma
     wakeDormant: { value: look.dormant },
     wakeAwake: { value: look.awake },
     wakeAwakeEmissive: { value: look.awakeEmissive ?? look.awake.clone().multiplyScalar(tuning.wake.awakeEmissive) },
+    wakeDistrict: { value: look.district ?? 0 },
   };
   const previous = material.onBeforeCompile.bind(material);
   const previousKey = material.customProgramCacheKey.bind(material);
@@ -152,6 +161,7 @@ export function updateWakeUniforms(field: WakeField, time: number, originOffset:
     const r = waveRadius(v, time);
     if (r <= 0) continue;
     vols[n]!.set(v.center.x - originOffset.x, v.center.y - originOffset.y, v.center.z - originOffset.z, r);
+    shared.wakeVolumeDistrict.value[n] = v.district;
     setShell(n, r, edgeStrength(v, time));
     n++;
   }

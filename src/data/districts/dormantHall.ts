@@ -9,7 +9,7 @@ import { HALL, HULL_FLOOR, PRISM_ROTOR } from '../layout';
  * lamp-spine beacon in the middle: its color wave crosses the whole Hall.
  *
  * Three exits, lit paths once awake (GDD 6). D18: only the north archway is reachable in v1 (it
- * ends at a sealed gate until the Foundry, M4); the great north window and the east opening are
+ * ends at a small door into the Foundry, D82); the great north window and the east opening are
  * high on the walls, above anything the wanderer can climb or glide to.
  */
 
@@ -18,7 +18,7 @@ const T = HALL.wall;
 const TOP = HALL.height;
 const NODE = { x: 0, z: 10 };
 
-/** The north archway's tunnel: reachable, ending at a sealed gate (D18). */
+/** The north archway's tunnel: reachable, ending at the Foundry's small door (D18, D82). */
 const archway: AirBoxDef = { min: [-20, 0, -H - T - 80], max: [20, 40, -H + 1], open: ['z+'] };
 /** The great window high in the north wall: the Prism Rotor turns beyond it. Unreachable. */
 const window_: AirBoxDef = { min: [-150, 200, -H - T - 5], max: [150, 420, -H + 5], open: ['x-', 'x+', 'y-', 'y+', 'z-', 'z+'] };

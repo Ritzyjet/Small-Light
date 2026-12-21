@@ -2,7 +2,8 @@ import { MathUtils, Vector2, Vector3 } from 'three';
 import type { FloatingOrigin } from '../core/floatingOrigin';
 import type { Action } from '../core/input';
 import { tuning } from '../tuning';
-import type { CapsuleContact, CollisionWorld } from '../world/collision';
+import type { CapsuleContact } from '../world/collision';
+import type { Collider } from '../world/platforms';
 import { emptyContact, emptyRayHit, resetContact } from '../world/collision';
 import type { GrappleBody, Towable } from '../world/train';
 import type { UpdraftField } from '../world/updrafts';
@@ -36,7 +37,8 @@ export interface ViewInfo {
 }
 
 export interface PlayerWorld {
-  collision: CollisionWorld;
+  /** Static geometry, plus moving platforms where there are any (M4). */
+  collision: Collider;
   updrafts: UpdraftField | null;
   towables: readonly Towable[];
   origin: FloatingOrigin;
@@ -905,7 +907,7 @@ export class Player {
     let body: GrappleBody | null = null;
     for (const t of this.world.towables) {
       const b = t as Partial<GrappleBody>;
-      if (!b.getSegment || b.hitRadius === undefined) continue;
+      if (!b.getSegment || b.hitRadius === undefined || b.canHold?.() === false) continue;
       b.getSegment(SEG_A, SEG_B);
       const d = segmentDistance(from, AIM_END, SEG_A, SEG_B);
       const along = d.s * wall;
@@ -990,7 +992,7 @@ export class Player {
         const segLen = seg;
         for (const t of this.world.towables) {
           const b = t as Partial<GrappleBody>;
-          if (!b.getSegment || b.hitRadius === undefined) continue;
+          if (!b.getSegment || b.hitRadius === undefined || b.canHold?.() === false) continue;
           b.getSegment(SEG_A, SEG_B);
           const d = segmentDistance(SHOT_A, SHOT_B, SEG_A, SEG_B);
           const along = prev + d.s * segLen;
@@ -1074,7 +1076,9 @@ export class Player {
     const targetVel = tow.target.getVelocity(TOW_VEL);
     const point = tow.target.getPoint(TOW_POINT);
 
-    if (!input.isDown('grapple') || (limit > 0 && tow.time >= limit)) {
+    // A target that leaves its track (a bomber hull running off the end of its line) lets go: the
+    // release keeps the momentum and the bonus, as a let-go does.
+    if (!input.isDown('grapple') || (limit > 0 && tow.time >= limit) || tow.target.canHold?.() === false) {
       this.release(true, targetVel);
       return;
     }

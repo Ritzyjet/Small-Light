@@ -56,9 +56,10 @@ export function expandDistrict(def: DistrictDef, rng: Rng, worldAir: readonly Ai
     for (let d = 0; d <= length; d += row.spacing) {
       const p = from.clone().addScaledVector(along, d).addScaledVector(inward, row.depth / 2);
       const size: Vec3 = alongX ? [row.width, row.height, row.depth] : [row.depth, row.height, row.width];
-      solids.push({ center: [p.x, row.height / 2, p.z], size, material: 'dark' });
+      // Ribs stand on the row's base height (`from.y`: 0 for the chamber and the Hall).
+      solids.push({ center: [p.x, from.y + row.height / 2, p.z], size, material: 'dark' });
       if (ribRng.chance(row.bandChance)) {
-        const y = ribRng.range(0.05, 0.9) * row.height;
+        const y = from.y + ribRng.range(0.05, 0.9) * row.height;
         const s: Vec3 = [size[0] + 0.6, tuning.chamber.bandHeight, size[2] + 0.6];
         bands.push({ center: [p.x, y, p.z], size: s });
       }

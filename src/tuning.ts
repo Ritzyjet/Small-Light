@@ -173,6 +173,8 @@ export const tuning = {
     moteSize: 2.2,
     /** Motes rise at this fraction of the air speed. */
     moteRise: 0.6,
+    /** M4: a furnace column comes up to strength over about this long once its valve's wave arrives (s). */
+    wakeRamp: 2.5,
   },
 
   grapple: {
@@ -373,6 +375,63 @@ export const tuning = {
     baseColor: 0x5a6478,
     litColor: [1.6, 1.25, 0.8] as [number, number, number],
     cableColor: 0x4a5266,
+  },
+
+  /** M4, the Foundry (GDD 6 D2). Layout lives in src/data/districts/foundry.ts. */
+  foundry: {
+    /** A hull off the end of its line falls for this long (out of sight in the void), then goes round again. */
+    hullFallTime: 14,
+    /** It tips nose-down over this long as it falls (s). */
+    hullTipTime: 4,
+    /** The vast doors are fully open this far (m along the rail) before a hull reaches them... */
+    doorOpenAhead: 40,
+    /** ...take this far to open or close... */
+    doorRamp: 30,
+    /** ...and close once it is this far past (a hull is 36 m long, the wall 40 m thick). */
+    doorClearAfter: 40,
+    bomber: {
+      length: 36,
+      fuselage: 5,
+      nose: 7,
+      tail: 9,
+      span: 44,
+      wingChord: 8,
+      wingThickness: 1,
+      /** Wing position along the fuselage (from its center, toward the nose). */
+      wingZ: 2,
+      tailSpan: 16,
+      finHeight: 7,
+      nacelle: 2.4,
+      /** Engines' distances out along each wing. */
+      engines: [8, 15],
+      /** The hanger from the rail to the hull's back. */
+      strut: 0.9,
+      /** The rope's aim catches the fuselage within this radius (plus grapple.bodyAimAssist). */
+      hitRadius: 4,
+      /** The rope ties on this far above the hull's center (its back). */
+      ropeHeight: 3,
+    },
+    hullColor: 0x8c9098,
+    /** Dust-free and pale: a faint self-glow keeps the hulls reading in the dormant dark. */
+    hullGlowColor: 0x2e2a24,
+    railWidth: 3,
+    railHeight: 2.5,
+    railColor: 0x3a3a3e,
+    railAwakeColor: 0x8a5a32,
+    doorColor: 0x2a2a2c,
+    doorAwakeColor: 0x7a3420,
+    platformGlowColor: 0x2a1a0e,
+  },
+
+  /** M4: moving platforms carry a wanderer whose feet a short ray down finds on them. */
+  platforms: {
+    probeUp: 0.5,
+    probeDown: 0.6,
+  },
+
+  landmarks: {
+    /** A spire's top radius as a share of its base. */
+    spireTip: 0.12,
   },
 
   capsule: {

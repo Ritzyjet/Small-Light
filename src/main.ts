@@ -26,6 +26,7 @@ import { tuning } from './tuning';
 import { showFatal, showTitle } from './ui/title';
 import { PauseMenu } from './ui/pauseMenu';
 import { buildDistrictVisuals } from './world/districtVisuals';
+import { carryOnPlatform } from './world/platforms';
 import { buildWorld, districtAt } from './world/world';
 import { Doors, buildDoorVisuals } from './world/doors';
 import { buildChalkVisuals } from './trail/chalk';
@@ -75,11 +76,13 @@ async function main(): Promise<void> {
 
   // The wake (GDD 7): saved nodes start awake with no wave.
   const save = loadSave(seed, undefined, worldDef.id);
-  const wake = new WakeField({ nodes: districts.flatMap((d) => d.nodes ?? []) });
+  // D81: each node's wave lights only its own district.
+  const nodeDistrict = new Map(districts.flatMap((d, i) => (d.nodes ?? []).map((n) => [n.id, i + 1] as const)));
+  const wake = new WakeField({ nodes: districts.flatMap((d) => d.nodes ?? []) }, (id) => nodeDistrict.get(id) ?? 0);
   let simTime = 0;
   wake.restore(save?.activatedNodes ?? [], simTime);
   const interaction = new NodeInteraction(wake);
-  const visuals = world.districts.map((d) => buildDistrictVisuals(scene, d, origin, rng.fork(`visuals:${d.def.id}`), wake));
+  const visuals = world.districts.map((d, i) => buildDistrictVisuals(scene, d, origin, rng.fork(`visuals:${d.def.id}`), wake, i + 1, world.updrafts));
   const nodeVisuals = new NodeVisuals(scene, wake, origin, (districts.find((d) => d.nodes?.length) ?? districts[0]!).palette);
 
   // The child's trail (GDD 10) and small doors (GDD 6). Doors that were opened stay open.
@@ -111,7 +114,7 @@ async function main(): Promise<void> {
   const start = save?.lastSafe ? new Vector3(...save.lastSafe) : new Vector3(...worldDef.spawn.position);
   const player = new Player(
     {
-      collision: world.collision,
+      collision: world.collider,
       updrafts: world.updrafts,
       towables: world.towables,
       origin,
@@ -348,6 +351,9 @@ async function main(): Promise<void> {
         origin.update(fly.position);
         return;
       }
+      // Furnace columns start as the valve's wave reaches them (M4); platforms carry whoever stands on them.
+      world.updrafts.gate(wake, simTime, dt);
+      carryOnPlatform(world.collider, player.position, player.state === 'grounded');
       player.fixedUpdate(dt, input, view);
       origin.update(player.position);
       // Small doors grind open as the wanderer nears (D69); saved once passable.

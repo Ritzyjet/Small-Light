@@ -18,6 +18,7 @@ import {
   PointsMaterial,
   Quaternion,
   RingGeometry,
+  SphereGeometry,
   TorusGeometry,
   Vector3,
 } from 'three';
@@ -32,6 +33,8 @@ import type { DistrictPhysics } from './districtPhysics';
 import { applyRim } from '../render/lighting';
 import { applyWake as wakePatch } from '../wake/wakeMaterial';
 import type { WakeField } from '../wake/wakeField';
+import type { UpdraftField } from './updrafts';
+import { buildFoundryVisuals } from './foundryVisuals';
 
 /**
  * Renders a district: merged solids per material, glowing bands, rail beam, vents, updraft motes,
@@ -43,17 +46,30 @@ export interface DistrictVisuals {
   update(dt: number, time: number, highlight: string | null): void;
 }
 
-export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, origin: FloatingOrigin, rng: Rng, wake: WakeField): DistrictVisuals {
+/**
+ * `district`: the district's 1-based index in its world (D81: only its own nodes' waves light it;
+ * 0 lets every wave in). `updrafts`: the world's field, whose furnace columns may be still (M4).
+ */
+export function buildDistrictVisuals(
+  scene: Scene,
+  physics: DistrictPhysics,
+  origin: FloatingOrigin,
+  rng: Rng,
+  wake: WakeField,
+  district = 0,
+  updrafts: UpdraftField = physics.updrafts,
+): DistrictVisuals {
   const def = physics.def;
   const pal = def.palette;
   const zero = origin.toLocal(new Vector3());
   const awake = pal.awake;
   /** Wake group of a box: the node whose wave covers it whole (D60). */
-  const groupOf = (b: { center: [number, number, number]; size: [number, number, number] }) => wake.groupForProp(new Vector3(...b.center), boundRadius(b));
+  const ownNodes = new Set((def.nodes ?? []).map((n) => n.id));
+  const groupOf = (b: { center: [number, number, number]; size: [number, number, number] }) => wake.groupForProp(new Vector3(...b.center), boundRadius(b), ownNodes);
   /** Wake look for a lit surface: dormant palette color, awake palette color (GDD 7, 9). */
   const look = (dormant: number, woke: number) => ({ dormant: new Color(dormant), awake: new Color(woke) });
   /** D1: a district that never wakes keeps its dormant color and skips the wake shader entirely. */
-  const applyWake: typeof wakePatch = def.neverWakes ? (m, l) => (m.color.copy(l.dormant), m) : wakePatch;
+  const applyWake: typeof wakePatch = def.neverWakes ? (m, l) => (m.color.copy(l.dormant), m) : (m, l) => wakePatch(m, { ...l, district });
 
   // Solids, merged per material, with the fresnel rim so big forms read (lights: WorldLighting).
   // The material color is white: the wake patch tints it dormant or awake.
@@ -168,7 +184,7 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
     scene.add(rings, grates);
   }
 
-  const motes = buildUpdraftMotes(physics, origin, rng.fork('motes'), heat);
+  const motes = buildUpdraftMotes(physics, origin, rng.fork('motes'), heat, updrafts);
   scene.add(motes.points);
 
   const train = buildTrainVisual(physics, awake.machine);
@@ -177,17 +193,28 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
   if (movers) scene.add(movers.mesh, movers.cables);
 
   // Far landmarks: impostor shells, pre-hazed, unaffected by scene fog so they read from far away.
+  // The Foundry's landmarks (GDD 6 D2) never wake in v1: the pale spire is the Heart, and the vast
+  // lamp stays unlit.
   const landmarks: Array<{ mesh: Mesh; spin: number }> = [];
   for (const l of def.landmarks) {
-    const mesh = new Mesh(
-      new TorusGeometry(l.radius, l.tube, 12, 160),
-      applyWake(new MeshBasicMaterial({ color: 0xffffff, fog: false }), { dormant: new Color(...l.color), awake: new Color(...awake.landmark), awakeEmissive: none }),
-    );
+    const geometry =
+      l.kind === 'ring'
+        ? new TorusGeometry(l.radius, l.tube, 12, 160)
+        : l.kind === 'spire'
+          ? new CylinderGeometry(l.radius * tuning.landmarks.spireTip, l.radius, l.height, 24, 1).translate(0, l.height / 2, 0)
+          : new SphereGeometry(l.radius, 32, 16);
+    const material =
+      l.kind === 'ring'
+        ? applyWake(new MeshBasicMaterial({ color: 0xffffff, fog: false }), { dormant: new Color(...l.color), awake: new Color(...awake.landmark), awakeEmissive: none })
+        : new MeshBasicMaterial({ color: new Color(...l.color), fog: false });
+    const mesh = new Mesh(geometry, material);
     mesh.position.copy(origin.toLocal(new Vector3(...l.center)));
-    mesh.rotation.x = MathUtils.degToRad(l.tiltDeg);
+    if (l.kind === 'ring') mesh.rotation.x = MathUtils.degToRad(l.tiltDeg);
+    mesh.name = `${def.id}:landmark:${l.kind}`;
     scene.add(mesh);
-    landmarks.push({ mesh, spin: MathUtils.degToRad(l.spinRate) });
+    landmarks.push({ mesh, spin: l.kind === 'ring' ? MathUtils.degToRad(l.spinRate) : 0 });
   }
+  const foundry = buildFoundryVisuals(scene, physics, origin, { district, applyWake, groupOf: (id) => (ownNodes.has(id) ? wake.nodeGroup(id) : 0) });
 
   return {
     update(dt, time, highlight) {
@@ -195,12 +222,13 @@ export function buildDistrictVisuals(scene: Scene, physics: DistrictPhysics, ori
       train.update(time, highlight);
       movers?.update(time, highlight);
       for (const l of landmarks) l.mesh.rotation.z += l.spin * dt;
+      foundry.update(time, highlight);
     },
   };
 }
 
 /** Drifting motes that make updraft columns readable (GDD 4). Positions are recomputed per frame in local space. */
-function buildUpdraftMotes(physics: DistrictPhysics, origin: FloatingOrigin, rng: Rng, heat: Color) {
+function buildUpdraftMotes(physics: DistrictPhysics, origin: FloatingOrigin, rng: Rng, heat: Color, field: UpdraftField) {
   const defs = physics.def.updrafts;
   const per = tuning.updraft.motesPerColumn;
   const count = per * defs.length;
@@ -246,7 +274,8 @@ function buildUpdraftMotes(physics: DistrictPhysics, origin: FloatingOrigin, rng
         positions[i * 3 + 1] = d.base[1] + h * d.height - o.y;
         positions[i * 3 + 2] = d.base[2] + Math.sin(angle[i]!) * r - o.z;
         // Fade in at the bottom and out at the top.
-        const fade = Math.min(1, h * 8) * (1 - MathUtils.smoothstep(h, 0.6, 1)) * 0.6;
+        // Furnace columns (M4) show no motes until their valve wakes them.
+        const fade = Math.min(1, h * 8) * (1 - MathUtils.smoothstep(h, 0.6, 1)) * 0.6 * field.strengthOf(d);
         colors[i * 3] = heat.r * fade;
         colors[i * 3 + 1] = heat.g * fade;
         colors[i * 3 + 2] = heat.b * fade;

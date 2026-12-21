@@ -11,6 +11,8 @@ export interface Towable {
   /** Rope attachment point, local coordinates. */
   getPoint(out: Vector3): Vector3;
   getVelocity(out: Vector3): Vector3;
+  /** False while the rope cannot tie on, or must let go (a hull off its rail, M4). Absent: always. */
+  canHold?(): boolean;
 }
 
 /** A moving target the rope can hit: its body as a capsule (segment a–b plus radius), local coordinates. */
