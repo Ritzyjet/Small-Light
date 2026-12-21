@@ -1369,6 +1369,34 @@ export const tuning = {
       nearRange: 320,
       /** ...a list rebuilt every this many physics steps. */
       refreshSteps: 6,
+      /** A moving ring's edge keeps this far from structure (m) along its carrier's whole path. */
+      ringMargin: 2,
+      /**
+       * Maglev loops (D152): rounded street corners (m), trains per loop and cars per train, the
+       * rail raised `bump` m up to `tries` times until clear. Cars keep `carGap` m from structure
+       * (the station's girders sit right under them). A ring rides `ringLift` m above its car's center.
+       */
+      rails: { cornerRadius: 36, trains: 4, cars: 4, bump: 15, tries: 8, carGap: 2, ringLift: 17 },
+      /**
+       * Lit cars full of silhouettes: a window band down each side (height and center as shares of
+       * the car's height, length as a share of its length), and riders standing in it every
+       * `figureSpacing` m with chance `figureFill`, sized (m), feet `figureSink` m below the band,
+       * drawn within `figureRange` m. Window color is HDR.
+       */
+      trainLook: {
+        windowColor: 0xffb45a,
+        windowGlow: 1.8,
+        bandY: 0.12,
+        bandHeight: 0.36,
+        bandLength: 0.86,
+        figureSpacing: 1.6,
+        figureFill: 0.55,
+        figureHeight: [1.2, 1.75] as Range,
+        figureWidth: [0.45, 0.7] as Range,
+        figureSink: 0.5,
+        figureColor: 0x0a0810,
+        figureRange: 600,
+      },
       traffic: {
         /** Vehicle types: size (width, height, length, m) and the lights' spread (share of width). */
         types: {
@@ -1385,6 +1413,8 @@ export const tuning = {
         /** A lane's centerline keeps this far from structure (m); its dressing keep-out is this wide. */
         clearGap: 10,
         clearRadius: 7,
+        /** A ring-carrying drone's ring rides this far above it (m). */
+        ringLift: 15,
         /** If a route's height is blocked, it is tried this much higher, up to `tries` times (m). */
         bump: 12,
         tries: 8,
@@ -1411,6 +1441,45 @@ export const tuning = {
         /** A slow vertical bob so traffic floats (m, s). */
         bob: 0.35,
         bobPeriod: 5,
+      },
+      /**
+       * Steam vents (D155): up to `count` grates on tower walls in the Underhive band (m) within
+       * `within` m of the middle, `spacing` m apart, each `grateHeight` tall and covering its column,
+       * with an updraft of `speed` m/s, `radius` m wide and `height` m tall (the doc's "small updrafts").
+       */
+      vents: { count: 36, tries: 2000, within: 2400, band: [-1450, -560] as Range, spacing: 120, radius: 7, height: 70, speed: 9, grateHeight: 2 },
+      /**
+       * Ad blimps (D155): body size (width, height, length, m) and speed (m/s); loops along avenues
+       * with corners rounded to `cornerRadius` m, kept `gap` m from structure, raised `bump` m up to
+       * `tries` times. Billboard panels down each flank (a share of the length and height), drawn as
+       * signs, within `drawRange` m.
+       */
+      blimps: {
+        size: [22, 20, 70] as [number, number, number],
+        speed: 7,
+        cornerRadius: 50,
+        gap: 12,
+        bump: 40,
+        tries: 10,
+        panel: [0.62, 0.5] as [number, number],
+        bodyColor: 0x24203a,
+        drawRange: 3000,
+      },
+      /**
+       * Sign animation (D154): every sign breathes (rate range in Hz, depth as a share of its
+       * brightness); `scrollShare` of signs scroll their glyphs (glyph cells per second); a
+       * `flickerShare` stutter to `flickerDim` for part of a `flickerBlock` s block, with chance
+       * `flickerChance` per block, so never more than one flash per block.
+       */
+      signs: {
+        breatheRate: [0.08, 0.3] as Range,
+        breatheDepth: 0.22,
+        scrollShare: 0.35,
+        scrollSpeed: [0.3, 1.1] as Range,
+        flickerShare: 0.08,
+        flickerBlock: 0.6,
+        flickerChance: 0.25,
+        flickerDim: 0.25,
       },
       /** Near-miss feedback: the speed streaks flare for this long (s) as if this much faster (m/s). */
       nearMissStreak: { time: 0.45, speed: 40 },

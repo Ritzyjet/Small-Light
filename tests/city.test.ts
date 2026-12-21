@@ -246,7 +246,8 @@ describe('ring placement in the city (trials doc, Rings; D119, D133)', () => {
       const hit = emptyRayHit();
       const p = T.placement;
       const rings = h.trials.rings.rings;
-      for (const r of rings) {
+      // Moving rings follow their carriers round corners: their sweep is tested in living.test.ts (D153).
+      for (const r of rings.filter((x) => !x.def.anchor)) {
         st.buildAround(r.center, 120);
         const len = r.def.type === 'tight' ? p.tightConeLength : p.coneLength;
         const n = r.normal;

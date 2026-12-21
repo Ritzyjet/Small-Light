@@ -3,6 +3,7 @@ import type { FloatingOrigin } from '../core/floatingOrigin';
 import { tuning } from '../tuning';
 import type { Carrier } from '../world/carrier';
 import type { GrappleBody, Towable } from '../world/train';
+import { Blimps } from './blimps';
 import type { LivingLayout } from './layout';
 import { pointSegmentDistance, Traffic } from './traffic';
 
@@ -14,6 +15,7 @@ import { pointSegmentDistance, Traffic } from './traffic';
  */
 export class LivingCity {
   readonly traffic: Traffic;
+  readonly blimps: Blimps;
   /** Everything a moving ring can ride. */
   readonly carriers: Carrier[];
   /** Every moving body the rope can tie onto (tested only when near the wanderer). */
@@ -33,6 +35,7 @@ export class LivingCity {
     seed: string,
   ) {
     this.traffic = new Traffic(layout.lanes, seed, origin);
+    this.blimps = new Blimps(layout.blimps);
     this.carriers = [...this.traffic.vehicles];
     this.bodies = [...this.traffic.vehicles];
   }

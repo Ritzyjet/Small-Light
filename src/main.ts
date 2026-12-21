@@ -48,6 +48,7 @@ import { HueAuditEffect, auditShare } from './render/hueAudit';
 import type { Bench } from './debug/bench';
 import { LivingVisuals } from './living/visuals';
 import { Whoosh } from './audio/whoosh';
+import { signClock } from './city/signMaterial';
 
 const ACTIONS: Action[] = ['jump', 'grapple', 'stride', 'recover', 'interact'];
 
@@ -94,7 +95,8 @@ async function main(): Promise<void> {
   const lighting = new WorldLighting(scene, fog);
   const rig = new CameraRig(container.clientWidth / Math.max(1, container.clientHeight));
   const origin = new FloatingOrigin(scene, tuning.origin.rebaseDistance, tuning.origin.snap);
-  const world = buildWorld(worldDef, origin, rng, seed);
+  // `?living=0` builds Lantern City without its moving life, for A/B benches (D151).
+  const world = buildWorld(params.get('living') === '0' ? { ...worldDef, living: undefined } : worldDef, origin, rng, seed);
   scene.add(world.colliderAnchor);
 
   // The wake (GDD 7): saved nodes start awake with no wave.
@@ -119,7 +121,9 @@ async function main(): Promise<void> {
   const haze = world.superstructure ? new HazeLayers(scene, rng.fork('haze'), origin) : null;
   const particles = world.superstructure ? new DriftParticles(scene, rng.fork('particles'), origin, quality) : null;
   // T3: the living city's traffic, trains, elevators and people.
-  const livingVisuals = world.living ? new LivingVisuals(scene, world.living, origin) : null;
+  const livingVisuals = world.living ? new LivingVisuals(scene, world.living, origin, world.trains) : null;
+  // Blimp billboards are sign quads: the cells' signs leave room for them under the 600 budget.
+  if (livingVisuals && superVisuals) superVisuals.signReserve = livingVisuals.blimps.signQuads;
   const nodeVisuals = new NodeVisuals(scene, wake, origin, (districts.find((d) => d.nodes?.length) ?? districts[0]!).palette);
 
   // The child's trail (GDD 10) and small doors (GDD 6). Doors that were opened stay open.
@@ -514,7 +518,10 @@ async function main(): Promise<void> {
       if (wakeDebug.testVolumes) fillTestVolumes(rig.camera.position, Infinity);
       nodeVisuals.update(dt, time, interaction);
       superVisuals?.update(rig.camera.position);
-      livingVisuals?.update(rig.camera.position, alpha / tuning.sim.hz, time);
+      // Signs breathe, scroll and flicker (T3, D154); Reduce motion holds them to a slow breath.
+      signClock.uSignTime.value = time;
+      signClock.uSignMotion.value = playerCamera.reduceMotion ? 0 : 1;
+      livingVisuals?.update(rig.camera.position, alpha / tuning.sim.hz);
       haze?.update(rig.camera.position);
       particles?.update(rig.camera.position, time, freeCamera ? 0 : player.draftLift, dt);
       const sh = tuning.wake.shaft;
@@ -594,7 +601,7 @@ async function main(): Promise<void> {
     bench = new Bench({
       quality,
       renderer,
-      counts: () => ({ vehicles: livingVisuals?.counts.vehicles ?? 0, people: livingVisuals?.counts.people ?? 0, signs: superVisuals?.signsDrawn ?? 0 }),
+      counts: () => ({ vehicles: livingVisuals?.counts.vehicles ?? 0, people: livingVisuals?.counts.people ?? 0, signs: (superVisuals?.signsDrawn ?? 0) + (livingVisuals?.blimps.signQuads ?? 0) }),
       place: (abs, yaw, pitch) => {
         rig.yaw = yaw;
         rig.pitch = pitch;

@@ -24,5 +24,5 @@ export const TRAFFIC_ROUTES: TrafficRouteDef[] = [
   { id: 'lane-east', x: [-600, 2800], z: [-600, 2600], y: 235, speed: 28, mix: [0.45, 0.25, 0.1, 0.2] },
   { id: 'lane-outer', x: [-3400, 3400], z: [-3000, 3000], y: 330, speed: 40, mix: [0.35, 0.15, 0.35, 0.15] },
   { id: 'lane-low', x: [-1800, 1800], z: [-2600, 2600], y: -120, speed: 18, mix: [0.4, 0.3, 0.1, 0.2] },
-  { id: 'lane-drones', x: [-2000, 2000], z: [-1800, 1800], y: 470, speed: 16, mix: [0.3, 0.1, 0.05, 0.55], avenues: true, ringDrones: 4 },
+  { id: 'lane-drones', x: [-2000, 2000], z: [-1800, 1800], y: 470, speed: 16, mix: [0.3, 0.1, 0.05, 0.55], avenues: true, ringDrones: 6 },
 ];

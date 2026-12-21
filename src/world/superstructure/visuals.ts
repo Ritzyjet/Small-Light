@@ -532,14 +532,17 @@ export class SuperstructureVisuals {
     this.signsDirty = true;
   }
 
-  /** Signs drawn now, by cell part (debug and tests). */
-  /** Sign quads drawn now (the 600 budget, D134). */
+  /** Sign quads the living city draws itself (blimp billboards, D155): kept out of the cells' budget. */
+  signReserve = 0;
+
+  /** Sign quads drawn now (the 600 budget, D134), the reserve aside. */
   get signsDrawn(): number {
     let n = 0;
     for (const v of this.signShown.values()) n += v;
     return n;
   }
 
+  /** Signs drawn now, by cell part (debug and tests). */
   get signAllocation(): ReadonlyMap<string, number> {
     return this.signShown;
   }
@@ -559,7 +562,7 @@ export class SuperstructureVisuals {
     const city = tuning.trials.city;
     const want = allocateSigns(
       [...this.signSources].map(([id, s]) => ({ id, d: boxDistance(cam, s.st.i * C, s.st.j * C, s.st.k * C, C), n: s.prims.length })),
-      city.maxSigns,
+      city.maxSigns - this.signReserve,
     );
     const P = this.pools;
     const a = this.anchor;

@@ -53,12 +53,13 @@ export const lanternCity = defineDistrict({
     clear: [...landmarks.clear, ...ringClearances(rings), ...livingLayout.clear],
   },
   neverWakes: true,
-  solids: landmarks.solids.map((b) => ({ center: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2] as [number, number, number], size: [b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0] as [number, number, number], material: 'metal' as const })),
+  // The Launch Ledge, and the steam vents' grates (T3, D155).
+  solids: [...landmarks.solids, ...livingLayout.vents.map((v) => v.grate)].map((b) => ({ center: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2] as [number, number, number], size: [b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0] as [number, number, number], material: 'metal' as const })),
   glowEdges: [],
   ribs: [],
   scatter: [],
-  updrafts: landmarks.updrafts,
-  rails: [],
+  updrafts: [...landmarks.updrafts, ...livingLayout.vents.map((v) => v.updraft)],
+  rails: livingLayout.rails,
   landmarks: [],
   teleports: [
     { label: 'Launch Ledge', position: landmarks.launch.spawn, yawDeg: 0 },
